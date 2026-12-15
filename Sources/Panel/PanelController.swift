@@ -722,6 +722,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "frameTopLeft": [Int(f.minX), Int(primaryHeight - f.maxY)],
             "appActive": NSApp.isActive,
             "front": Self.frontID(),
+            "pasteHint": model.pasteHint.text,
             "dragging": dragging,
             "quickLooking": quickLooking,
             "quickLookVisible": QLPreviewPanel.sharedPreviewPanelExists() && (QLPreviewPanel.shared()?.isVisible ?? false),

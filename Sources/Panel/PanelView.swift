@@ -288,7 +288,7 @@ struct PanelView: View {
 
     private var hints: some View {
         HStack(spacing: 12) {
-            hint("↩", "貼る")
+            pasteHint
             hint("⌘↩", "開く")
             hint("space", "Quick Look")
             Spacer(minLength: 0)
@@ -310,13 +310,37 @@ struct PanelView: View {
         .frame(height: PanelLayout.footerHeight)
     }
 
+    /// Enterの案内。ペーストする先のアプリを、アイコンと名前で出す（`docs/mocks/paste-target.html`の「B」）
+    @ViewBuilder
+    private var pasteHint: some View {
+        switch model.pasteHint {
+        case .paste(let app?):
+            HStack(spacing: 3) {
+                keyCap("↩")
+                if let icon = model.pasteIcon {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                        .frame(width: 14, height: 14)
+                        .padding(.leading, 1)
+                }
+                // 名前と「にペースト」は、間を空けずに1つの文字列にする
+                Text("\(Text(app).foregroundStyle(.primary))\(PasteHint.pasteSuffix)")
+            }
+        case .paste(nil), .copy:
+            hint("↩", model.pasteHint.text)
+        }
+    }
+
     private func hint(_ key: String, _ label: String) -> some View {
         HStack(spacing: 3) {
-            Text(key).foregroundStyle(.primary)
-                .padding(.horizontal, 5).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)))
+            keyCap(key)
             Text(label)
         }
+    }
+
+    private func keyCap(_ key: String) -> some View {
+        Text(key).foregroundStyle(.primary)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)))
     }
 }
 
@@ -328,7 +352,8 @@ struct ScopeChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: scope.symbol).font(.system(size: 11))
-            Text(Self.shortened(scope.label)).lineLimit(1)
+            // チップは縮めずに出すので、長いフォルダ名はここで中央を省略する
+            Text(scope.label.middleTruncated(max: 24)).lineLimit(1)
             Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                 .frame(width: 16, height: 16)
                 .contentShape(Rectangle())
@@ -341,13 +366,6 @@ struct ScopeChip: View {
         .frame(height: 22)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.15)))
         .fixedSize()
-    }
-
-    /// 長いフォルダ名は中央を省略する。チップは縮めずに出すので、ここで長さを抑える
-    static func shortened(_ s: String, max: Int = 24) -> String {
-        guard s.count > max else { return s }
-        let half = (max - 1) / 2
-        return String(s.prefix(half)) + "…" + String(s.suffix(half))
     }
 }
 

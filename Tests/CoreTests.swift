@@ -428,3 +428,36 @@ final class SearchScopeTests: XCTestCase {
         XCTAssertEqual(EntryFilter.filter(list, query: "fily", base: home).items.map(\.name), ["fily-plan.md", "readme.md"])
     }
 }
+
+final class PasteHintTests: XCTestCase {
+    func testNamesTheFrontApp() {
+        let h = PasteHint.of(frontName: "Slack", frontIsSelf: false, canPaste: true)
+        XCTAssertEqual(h, .paste(app: "Slack"))
+        XCTAssertEqual(h.text, "Slackにペースト") // 名前と「にペースト」の間を空けない
+    }
+
+    func testWithoutAccessibilityItOnlyCopies() {
+        XCTAssertEqual(PasteHint.of(frontName: "Slack", frontIsSelf: false, canPaste: false), .copy)
+        XCTAssertEqual(PasteHint.copy.text, "コピー")
+    }
+
+    func testNoNameWhenFrontIsUnknownOrSelf() {
+        XCTAssertEqual(PasteHint.of(frontName: nil, frontIsSelf: false, canPaste: true), .paste(app: nil))
+        XCTAssertEqual(PasteHint.of(frontName: "  ", frontIsSelf: false, canPaste: true), .paste(app: nil))
+        XCTAssertEqual(PasteHint.of(frontName: "Fily Dev", frontIsSelf: true, canPaste: true), .paste(app: nil))
+        XCTAssertEqual(PasteHint.paste(app: nil).text, "ペースト")
+    }
+
+    func testLongNamesAreTruncatedInTheMiddle() {
+        let fits = "Microsoft PowerPoint" // ちょうど20文字は省略しない
+        XCTAssertEqual(PasteHint.of(frontName: fits, frontIsSelf: false, canPaste: true), .paste(app: fits))
+        let long = PasteHint.of(frontName: "Adobe Photoshop Lightroom Classic", frontIsSelf: false, canPaste: true)
+        XCTAssertEqual(long, .paste(app: "Adobe Pho…m Classic")) // 前後9文字ずつと「…」で、20文字に収める
+        if case .paste(let app?) = long { XCTAssertLessThanOrEqual(app.count, PasteHint.maxNameLength) }
+    }
+
+    func testMiddleTruncatedCountsGraphemes() {
+        XCTAssertEqual("👨‍👩‍👧🏳️‍🌈ab".middleTruncated(max: 4), "👨‍👩‍👧🏳️‍🌈ab") // 書記素で4文字なので、そのまま
+        XCTAssertEqual("👨‍👩‍👧🏳️‍🌈abc".middleTruncated(max: 4), "👨‍👩‍👧…c")
+    }
+}

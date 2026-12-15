@@ -44,6 +44,10 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+### 📝 Changed
+- 下のキーの案内のEnterを、「貼る」から「Slackにペースト」のように、ペーストする先のアプリのアイコンと名前を出す形に変更
+- アクセシビリティの許可がないときは、Enterの案内を「コピー」と表示するように変更
+
 ## [0.3.0] - 2026-12-15
 
 ### ✨ Added

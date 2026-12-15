@@ -50,11 +50,22 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 | `--action paste\|open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に貼る・開く |
 | `--reload` | 列の中身を読み直す |
 | `--appearance light\|dark\|system` | パネルの見た目を切り替える |
-| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・もう一方の件数の`otherTotal`）・インデックスの件数・権限・ペーストボード・最後の操作 |
+| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・もう一方の件数の`otherTotal`）・インデックスの件数・権限・ペーストボード・Enterの案内の文言（`pasteHint`）・最後の操作 |
 | `--dump-index <txt>` | インデックスに入っているパスをすべて書き出す |
 | `--snapshot <png>` | パネルを画像で保存する |
 
 `--show`と`--dump`と`--snapshot`は、フォーカスを取らないので、人が作業中でも使える。
+
+## Enterの案内（ペーストする先）
+
+前面にしたいアプリを`osascript`で前面にしてから`--show`し、`--dump`の`front`と`pasteHint`を見る。`--show`はFilyを前面にしないので、そのアプリがペーストする先のまま残る。見た目は`--snapshot`の画像の下端（2倍の画像なら、上から698pxより下）を切り出して見る。
+
+```sh
+osascript -e 'tell application "Finder" to activate'
+"$B" --show 300,900 --dump /tmp/fily.json --snapshot /tmp/fily.png   # pasteHintが「Finderにペースト」
+```
+
+許可がないときの「コピー」と、前面がFily自身のときの「ペースト」は、`PasteHintTests`で見る。
 
 ## 検索の範囲
 

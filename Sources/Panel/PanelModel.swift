@@ -25,6 +25,9 @@ final class PanelModel: ObservableObject {
     @Published private(set) var now = Date()
     /// フルディスクアクセスがないときに、パネルの下に出す知らせ。開いたときに確認する
     @Published private(set) var notice: String?
+    /// キーの案内に出す、Enterでペーストする先。開いたときの前面のアプリで決める
+    @Published private(set) var pasteHint: PasteHint = .paste(app: nil)
+    private(set) var pasteIcon: NSImage?
     let thumbnails = ThumbnailStore()
     let index: HomeIndex
 
@@ -69,6 +72,11 @@ final class PanelModel: ObservableObject {
     func reset() {
         now = Date()
         notice = Permissions.hasFullDiskAccess ? nil : "フルディスクアクセスがないので、読めないフォルダがあります。メニューバーのFilyから許可できます"
+        // Filyは前面のアプリを切り替えないので、今の前面のアプリがEnterでペーストする先になる
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontIsSelf = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        pasteIcon = frontIsSelf ? nil : front?.icon
+        pasteHint = PasteHint.of(frontName: front?.localizedName, frontIsSelf: frontIsSelf, canPaste: Permissions.hasAccessibility)
         endSearch()
         browser.reset(places: Places.all(), loader: load)
     }
