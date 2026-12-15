@@ -96,16 +96,20 @@ struct PanelView: View {
                 .frame(height: PanelLayout.fieldHeight)
                 .background(Capsule().fill(Color.primary.opacity(0.08)))
             } else {
-                // 名前は、⌘Fで検索したときの範囲と同じもの（キー操作の対象の列に中身を出している場所）
+                // 名前は、⌘Fで検索したときの範囲と同じもの（キー操作の対象の列に中身を出している場所）。
+                // 押してもパネルを動かせるように、クリックは後ろの`WindowDragArea`へ通す
                 Text(model.browser.location?.name ?? "")
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1).truncationMode(.middle)
+                    .allowsHitTesting(false)
                 Spacer(minLength: 8)
                 idleField
             }
         }
         .padding(.leading, model.searchActive ? 8 : 14).padding(.trailing, 8)
         .frame(height: PanelLayout.toolbarHeight)
+        // 検索欄の外を掴んで動かすと、パネルごと動かす
+        .background(WindowDragArea())
     }
 
     /// 検索していないときの検索欄。入力は受けず、押すと⌘Fと同じく検索を始める
@@ -170,6 +174,8 @@ struct PanelView: View {
         .frame(width: PanelLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(Color.primary.opacity(0.05))
+        // 場所の一覧の上の余白も、ツールバーと同じくパネルを動かせる帯にする（Finderの信号機のあたりと同じ）
+        .overlay(alignment: .top) { WindowDragArea().frame(height: PanelLayout.toolbarHeight) }
     }
 
     // MARK: - 列
@@ -498,6 +504,22 @@ struct PreviewPane: View {
     private var kind: String {
         let values = try? URL(fileURLWithPath: entry.path).resourceValues(forKeys: [.localizedTypeDescriptionKey])
         return values?.localizedTypeDescription ?? "書類"
+    }
+}
+
+/// 掴んで動かすと、パネルごと動かすAppKitのビュー。ツールバーと、場所の一覧の上の余白に敷く。
+/// パネルは枠がなくタイトルバーもないので、`performDrag`で動かす（`isMovable`はfalseのままでも動く。2026-12-15に確認）。
+/// 動かした位置は閉じるまで保ち、次に開くときはまたカーソルの横に出す
+struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ nsView: DragView, context: Context) {}
+
+    final class DragView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
     }
 }
 

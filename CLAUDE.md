@@ -22,6 +22,7 @@ Finderの代わりに、よく使う操作だけを持つ。Finderは消さな�
 
 - ホットキーは、常用が⌥Space（仮）、devが⌥⇧Space → `Sources/App/HotKeys.swift`
 - パネルは720 × 400。カーソルのある画面で、パネルの左上をカーソルの右下に置く。下に入らなければ上、右に入らなければ左へずらす → `Sources/Core/PanelPlacement.swift`
+- ツールバー（検索欄の外）と、場所の一覧の上の帯を掴むと、パネルを動かせる。動かした位置は閉じるまで保ち、次に開くときはまたカーソルの横に出す → `WindowDragArea`（`Sources/Panel/PanelView.swift`）
 - 前面のアプリは切り替えない。パネルだけがキー入力を受ける（mycastは自分をアクティブにするが、Filyはしない）
 - 背景は透かさない（`windowBackgroundColor`）
 - 開くたびに、検索はやめた状態、場所は「最近」、いちばん新しいファイルを選んだ状態に戻す

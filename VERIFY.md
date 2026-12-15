@@ -83,6 +83,17 @@ swiftc -O scripts/verify/drag.swift -o /tmp/fily-drag
 - 判定は、ログの`drag.ended operation=`で行う。1なら落ちて`panel.closed reason=dropped`、0なら`panel.restored_after_drag`
 - 落とす先は、全画面にしたテキストエディットのリッチテキストの書類が使える。実行する前に`ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}'`で、人が画面を触っていないことを確認する
 
+## パネルを動かす
+
+ツールバーの検索欄の外と、場所の一覧の上の帯を`fily-drag`で掴んで動かし、`--dump`の`frameTopLeft`が動かした分だけ変わるのを見る。検索欄・場所の行・列の中を掴んだときは変わらない。ファイルの行を掴んで`escape`で取り消すと、動かした位置のまま戻る（`panel.restored_after_drag`）。
+
+`fily-drag`は押している間に揺れを送るので、SwiftUIのタップ（検索欄を押す）はこれでは起きない。押すだけの確認は、クリックだけを送るツールを使う。
+
+```sh
+swiftc -O scripts/verify/click.swift -o /tmp/fily-click
+/tmp/fily-click <x> <y> "Fily Dev"
+```
+
 ## 右クリック
 
 行の右クリックのメニューも、`desktop`系のツールでは出せない。合成した右クリックを送るツールを使う。
