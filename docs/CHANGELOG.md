@@ -44,6 +44,8 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-15
+
 ### 📝 Changed
 - 検索欄が空のときにBackspaceを押しても、範囲をホーム全体に広げないように変更。範囲を変えるのは⌘Fとタブだけ
 - 検索欄で、⌘A（全選択）・⌘C・⌘X・⌘V・⌘Z・⌘⇧Zが使えるように変更
