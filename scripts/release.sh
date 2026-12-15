@@ -142,7 +142,7 @@ cask "$CASK_TOKEN" do
 
   url "https://github.com/$GITHUB_REPO/releases/download/v#{version}/fily-#{version}.zip"
   name "$APP_NAME"
-  desc "Personal launcher: app launcher, clipboard history and emoji picker"
+  desc "File finder panel: browse recent files, search by name and drag them out without leaving full screen"
   homepage "https://github.com/$GITHUB_REPO"
 
   auto_updates true
