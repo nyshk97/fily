@@ -43,7 +43,7 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 | `--open [x,y]` | ホットキーと同じ処理で開く。キー入力を取る。座標はAppKitの画面座標 |
 | `--show [x,y]` | キー入力も入力ソースも取らずに、表示だけする |
 | `--hide` | 閉じる |
-| `--key down\|up\|left\|right\|escape\|space\|backspace\|hidden` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.と同じ |
+| `--key down\|up\|left\|right\|escape\|space\|hidden` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.と同じ |
 | `--search` | 検索欄を押す・⌘Fと同じ。検索していなければ、今いる場所を範囲にして出し、出していれば範囲を切り替える |
 | `--select <列>,<行>` | クリックと同じ選び方をする。列0が場所の一覧 |
 | `--query <文字列>` | 検索欄を出して、語を入れる。結果は別のスレッドで出るので、続けて`--dump`する |
@@ -67,7 +67,7 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 ```
 
 - 「最近」: `--open --search --query png` → `scope`が「最近」。続けて`--search`でホーム、もう一度で「最近」に戻る。切り替えたあとも、`scopeTabs`の件数がタブと入れ替わっていない
-- 欄が空のときのBackspace: `--query "" --key backspace` → ホームになる。語があるときは変わらない
+- 検索欄のキー: `--open --select 0,1 --search --query "photo png"`のあと、`desktop`系のツールの`key`で実際のキーを送る（`app`は前面のアプリ）。`cmd+Right Left Left Left ctrl+k` → `query`が`photo `になる。`cmd+a z` → `z`だけになる。`pbcopy`でクリップボードに文字を入れてから`cmd+v` → その文字が入る。`cmd+a cmd+c`と`cmd+a cmd+x` → `pbpaste`に語が出る（カットは`query`が空になる）。`cmd+z`で戻り、`cmd+shift+z`でやり直す。`BackSpace`を語の文字数より多く送る → `query`が空になっても、`scope`は変わらない。Escで検索をやめてから`ctrl+k` → 選択が1つ上へ動く
 - ホームから検索: 左のホームを選んで（`--select 0,4`）`--search --query png` → `scopeTabs`がホームの1つだけ。もう一度`--search`しても変わらない
 - その場の絞り込み: 左のダウンロードを選んで（`--select 0,1`）`--search --query png` → `showsResults`がfalse、`filterColumn`が1、`columns`の列1が`photo.png`だけ。続けて`--key escape` → 列1が4件に戻り、`photo.png`を選んだまま
 - 範囲の切り替え: 上に続けて`--search` → `showsResults`がtrueで、`scopeTabs`のhomeが選ばれる。もう一度`--search`で、同じ絞り込みに戻る
@@ -80,7 +80,7 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 - 場所を押してやめる: 上に続けて`--select 0,0` → `searchActive`がfalseになり、列1が「最近」の中身になる
 - 隠しファイルを切り替えても絞り込みが残る: 絞り込んだまま`--key hidden` → 読み直した中身を同じ語で絞る。確認のあとは`--key hidden`で戻す（次に開いたときも残るため）
 
-見た目は`--snapshot`で撮る。タブが3つのときの幅は、検証用のホームの`notes`の中に、長い名前のフォルダとその中のサブフォルダを一時的に作って撮る（確認のあとに消す）。⌘FとBackspaceは、`desktop`系のツールの`key`で実際のキーも送る（`BackSpace`）。範囲の帯のタブのクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。
+見た目は`--snapshot`で撮る。タブが3つのときの幅は、検証用のホームの`notes`の中に、長い名前のフォルダとその中のサブフォルダを一時的に作って撮る（確認のあとに消す）。⌘Fは、`desktop`系のツールの`key`で実際のキーも送る。範囲の帯のタブのクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。
 
 ## ドラッグ
 

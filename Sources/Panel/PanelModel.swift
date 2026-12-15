@@ -120,13 +120,6 @@ final class PanelModel: ObservableObject {
         runSearch()
     }
 
-    /// ホーム全体に広げる（欄が空のときのBackspace）
-    func widenScope() {
-        guard searchActive, scope != .home else { return }
-        scope = .home
-        runSearch()
-    }
-
     /// 検索をやめる。絞り込んでいた列は元の中身に戻し、選んでいたものは選んだまま
     func endSearch() {
         searchActive = false

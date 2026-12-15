@@ -243,13 +243,6 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         afterScopeChange()
     }
 
-    /// ホーム全体に広げる（欄が空のときのBackspace）
-    private func widenScope() {
-        guard isOpen, model.searchActive, model.scope != .home else { return }
-        model.widenScope()
-        afterScopeChange()
-    }
-
     private func afterScopeChange() {
         resultsFocused = false
         focusInput()
@@ -291,6 +284,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let searching = model.searchActive
+        if searching, handleEditKey(Int(event.keyCode), flags) { return true }
         switch Int(event.keyCode) {
         case kVK_Escape:
             // Quick Look → 検索 → パネル、の順に閉じる
@@ -313,10 +307,10 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         case kVK_ANSI_F where flags == .command:
             find()
             return true
-        case kVK_Delete where flags.isEmpty && searching && model.query.isEmpty && model.scope != .home:
-            // 欄が空のときのBackspaceは、ホーム全体に広げる
-            widenScope()
-            return true
+        case kVK_ANSI_K where flags == .control && searching:
+            // 検索欄では、カーソルより右を消す（macOSの入力欄の標準のキー）。検索していないときは、下の行で選択を上へ動かす
+            resultsFocused = false
+            return false
         case kVK_ANSI_Period where flags == [.command, .shift]:
             model.toggleHidden()
             refreshQuickLook()
@@ -351,6 +345,34 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             // 検索欄を出していないときは、使わないキーを捨てる（警告音を鳴らさない）。⌘付きはそのまま通す
             return !flags.contains(.command)
         }
+    }
+
+    /// 検索欄の編集のキー（⌘A・⌘C・⌘X・⌘V・⌘Z・⌘⇧Z）。メニューを持たないアプリなので、自分で検索欄に渡す。処理したらtrue
+    private func handleEditKey(_ keyCode: Int, _ flags: NSEvent.ModifierFlags) -> Bool {
+        guard flags == .command || flags == [.command, .shift], let editor = panel.firstResponder as? NSTextView else { return false }
+        switch (keyCode, flags == .command) {
+        case (kVK_ANSI_A, true):
+            editor.selectAll(nil)
+        case (kVK_ANSI_C, true):
+            editor.copy(nil)
+            return true
+        case (kVK_ANSI_X, true):
+            editor.cut(nil)
+        case (kVK_ANSI_V, true):
+            // 1行の欄なので、改行は空白にして入れる（Finderでコピーしたファイルは、名前が入る）
+            if let s = NSPasteboard.general.string(forType: .string) {
+                editor.insertText(s.components(separatedBy: .newlines).joined(separator: " "), replacementRange: editor.selectedRange())
+            }
+        case (kVK_ANSI_Z, true):
+            editor.undoManager?.undo()
+        case (kVK_ANSI_Z, false):
+            editor.undoManager?.redo()
+        default:
+            return false
+        }
+        // 欄を書き換えたら、spaceは空白に戻す
+        resultsFocused = false
+        return true
     }
 
     private func moveSelection(_ delta: Int) {
@@ -596,7 +618,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
 
     #if DEBUG
     /// `--open [x,y]`（ホットキーと同じ処理。座標はAppKitの画面座標）/ `--show [x,y]`（キー入力を取らずに表示だけ）/
-    /// `--hide` / `--key down|up|left|right|escape|space|backspace|hidden` / `--search` / `--action open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
+    /// `--hide` / `--key down|up|left|right|escape|space|hidden` / `--search` / `--action open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
     /// `--dump <json>` / `--snapshot <png>`
     func runHookCommands(_ args: [String]) {
         var queue = args
@@ -632,8 +654,6 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                     if quickLooking || quickLookPending { toggleQuickLook() } else if model.searchActive { endSearch() } else { close(.escape) }
                 case "space":
                     if !(model.searchActive && !resultsFocused && !quickLooking && !quickLookPending) { perform(.quickLook) }
-                case "backspace":
-                    if model.searchActive, model.query.isEmpty { widenScope() }
                 case "hidden":
                     model.toggleHidden()
                     refreshQuickLook()
