@@ -70,7 +70,7 @@ targets:
         SUFeedURL: $(FILY_SU_FEED_URL)
         SUEnableAutomaticChecks: true
         # keychainのSparkleの鍵（account "fily"）と対。generate_keys --account filyの出力を書く
-        SUPublicEDKey: __SET_AT_FIRST_RELEASE__
+        SUPublicEDKey: yN8UWVxaBBVEcy0VPHmBN2MUiqSIVqkNfQAC5RAg3MM=
   FilyTests:
     type: bundle.unit-test
     platform: macOS
