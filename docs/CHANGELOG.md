@@ -44,6 +44,8 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
 ### ✨ Added
 - `/`だけの語で、フォルダだけを残す絞り込みを追加（`/ in`のように組み合わせられる）
 
