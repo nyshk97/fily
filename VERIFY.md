@@ -43,18 +43,29 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 | `--open [x,y]` | ホットキーと同じ処理で開く。キー入力を取る。座標はAppKitの画面座標 |
 | `--show [x,y]` | キー入力も入力ソースも取らずに、表示だけする |
 | `--hide` | 閉じる |
-| `--key down\|up\|left\|right\|escape\|space\|hidden` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.と同じ |
-| `--search` | 検索欄を出す（虫眼鏡・⌘Fと同じ） |
+| `--key down\|up\|left\|right\|escape\|space\|backspace\|hidden` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.と同じ |
+| `--search` | 虫眼鏡・⌘Fと同じ。検索欄を出していなければ、今いる場所を範囲にして出し、出していれば範囲を切り替える |
 | `--select <列>,<行>` | クリックと同じ選び方をする。列0が場所の一覧 |
 | `--query <文字列>` | 検索欄を出して、語を入れる。結果は別のスレッドで出るので、続けて`--dump`する |
 | `--action paste\|open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に貼る・開く |
 | `--reload` | 列の中身を読み直す |
 | `--appearance light\|dark\|system` | パネルの見た目を切り替える |
-| `--dump <json>` | 状態を書き出す。列・選択・検索結果・インデックスの件数・権限・ペーストボード・最後の操作 |
+| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・もう一方の件数の`otherTotal`）・インデックスの件数・権限・ペーストボード・最後の操作 |
 | `--dump-index <txt>` | インデックスに入っているパスをすべて書き出す |
 | `--snapshot <png>` | パネルを画像で保存する |
 
 `--show`と`--dump`と`--snapshot`は、フォーカスを取らないので、人が作業中でも使える。
+
+## 検索の範囲
+
+検証用のホームに差し替えたdev版で、検証フックを順に渡し、`--dump`の`scope`・`resultTotal`・`otherTotal`を見る。列と行の番号は、そのときの`--dump`の`columns`で調べる。
+
+- 「最近」: `--open --search --query png` → `scope`が「最近」。続けて`--search`でホーム全体、もう一度で「最近」に戻る
+- 欄が空のときのBackspace: `--query "" --key backspace` → ホーム全体になる。語があるときは変わらない
+- フォルダ: 左のダウンロードを選んで（`--select 0,1`）`--search --query downloads` → 0件で、`otherTotal`はダウンロードの下の件数（範囲のフォルダ名には当てない）
+- インデックスにないフォルダ: `proj/node_modules/pkg`まで列で入ってから`--search --query pkg` → `pkg`だけが出る（直下だけを絞る）
+
+見た目は`--snapshot`で撮る。⌘FとBackspaceは、`desktop`系のツールの`key`で実際のキーも送る（`BackSpace`）。チップの×と件数の行のクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。
 
 ## ドラッグ
 

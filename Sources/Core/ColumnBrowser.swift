@@ -24,6 +24,12 @@ struct ColumnBrowser {
     /// 選んでいるもの（フォーカスのある列の選択）
     var current: FileEntry? { columns.indices.contains(focus) ? columns[focus].selected : nil }
 
+    /// 今いる場所。キー操作の対象の列に中身を出しているもの。場所の一覧にいるときは、選んでいる場所
+    var location: FileEntry? {
+        guard columns.indices.contains(focus) else { return nil }
+        return focus == 0 ? columns[0].selected : columns[focus - 1].selected
+    }
+
     /// 開くたびに呼ぶ。場所の先頭（「最近」）を選び、その中身の先頭にフォーカスを置く
     mutating func reset(places: [FileEntry], loader: (FileEntry) -> [FileEntry]) {
         columns = [Column(entries: places, selection: places.isEmpty ? nil : 0)]

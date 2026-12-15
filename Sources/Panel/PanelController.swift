@@ -99,7 +99,9 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 self?.refreshQuickLook()
             },
             contextMenu: { [weak self] entry, event, view in self?.showContextMenu(for: entry, event: event, in: view) },
-            beginSearch: { [weak self] in self?.beginSearch() },
+            find: { [weak self] in self?.find() },
+            toggleScope: { [weak self] in self?.toggleScope() },
+            widenScope: { [weak self] in self?.widenScope() },
             open: { [weak self] _ in self?.perform(.open) },
             drag: { [weak self] entry, event in self?.startDrag(entry, event: event) })
         // 背景は透かさない。面と角の丸みはSwiftUI側（PanelView）で描く
@@ -205,7 +207,12 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
 
     // MARK: - 検索
 
-    /// 検索欄を出す（虫眼鏡か⌘F）。入力ソースをABCに切り替え、検索をやめるか閉じると戻す
+    /// ⌘Fと虫眼鏡。検索欄を出していなければ出し、出していれば範囲を切り替える
+    func find() {
+        if model.searchActive { toggleScope() } else { beginSearch() }
+    }
+
+    /// 検索欄を出す。範囲は今いる場所。入力ソースをABCに切り替え、検索をやめるか閉じると戻す
     func beginSearch() {
         guard isOpen else { return }
         if !model.searchActive {
@@ -216,7 +223,28 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         resultsFocused = false
         if !panel.isKeyWindow { panel.makeKeyAndOrderFront(nil) }
         focusInput()
-        Log.write("search.begin")
+        Log.write("search.begin scope=\(model.scope.label)")
+    }
+
+    /// 今いる場所とホーム全体を切り替える。打った語はそのまま
+    private func toggleScope() {
+        guard isOpen, model.searchActive else { return }
+        model.toggleScope()
+        afterScopeChange()
+    }
+
+    /// ホーム全体に広げる（欄が空のときのBackspace・チップの×）
+    private func widenScope() {
+        guard isOpen, model.searchActive, model.scope != .home else { return }
+        model.widenScope()
+        afterScopeChange()
+    }
+
+    private func afterScopeChange() {
+        resultsFocused = false
+        focusInput()
+        refreshQuickLook()
+        Log.write("search.scope \(model.scope.label)")
     }
 
     private func endSearch() {
@@ -272,7 +300,11 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             if !event.isARepeat { perform(.quickLook) }
             return true
         case kVK_ANSI_F where flags == .command:
-            beginSearch()
+            find()
+            return true
+        case kVK_Delete where flags.isEmpty && searching && model.query.isEmpty && model.scope != .home:
+            // 欄が空のときのBackspaceは、範囲のチップを外してホーム全体に広げる
+            widenScope()
             return true
         case kVK_ANSI_Period where flags == [.command, .shift]:
             model.toggleHidden()
@@ -556,7 +588,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
 
     #if DEBUG
     /// `--open [x,y]`（ホットキーと同じ処理。座標はAppKitの画面座標）/ `--show [x,y]`（キー入力を取らずに表示だけ）/
-    /// `--hide` / `--key down|up|left|right|escape|space|hidden` / `--search` / `--action paste|open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
+    /// `--hide` / `--key down|up|left|right|escape|space|backspace|hidden` / `--search` / `--action paste|open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
     /// `--dump <json>` / `--snapshot <png>`
     func runHookCommands(_ args: [String]) {
         var queue = args
@@ -592,6 +624,8 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                     if quickLooking || quickLookPending { toggleQuickLook() } else if model.searchActive { endSearch() } else { close(.escape) }
                 case "space":
                     if !(model.searchActive && !resultsFocused && !quickLooking && !quickLookPending) { perform(.quickLook) }
+                case "backspace":
+                    if model.searchActive, model.query.isEmpty { widenScope() }
                 case "hidden":
                     model.toggleHidden()
                     refreshQuickLook()
@@ -623,8 +657,8 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 try? model.index.index.allPaths().sorted().joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
                 next()
             case "--search":
-                // 虫眼鏡・⌘Fと同じ
-                beginSearch()
+                // 虫眼鏡・⌘Fと同じ（出していなければ出し、出していれば範囲を切り替える）
+                find()
                 next()
             case "--query":
                 // 検索欄を出して、語を入れる
@@ -714,6 +748,9 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "pathBar": model.current.map { $0.isPlace ? [$0.name] : HomePath.components($0.path, home: Env.home) } ?? [],
             "fieldIsFirstResponder": SearchField.Field.current?.currentEditor() != nil,
             "searchActive": model.searchActive,
+            "scope": model.scope.label,
+            "localScope": model.localScope.label,
+            "otherTotal": model.otherTotal ?? -1,
             "showHidden": model.showHidden,
             "resultsFocused": resultsFocused,
             "previewFrame": { let r = previewFrameOnScreen(); return [Int(r.minX), Int(r.minY), Int(r.width), Int(r.height)] }(),

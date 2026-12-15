@@ -48,6 +48,11 @@ final class FileIndex {
         query.split(whereSeparator: { $0 == " " || $0 == "\u{3000}" }).map { normalize(String($0)) }.filter { !$0.isEmpty }
     }
 
+    /// ドットで始まる2文字以上の語（`.png`）は拡張子として扱い、名前の末尾にだけ当てる。フォルダには当てない
+    static func isExtension(_ token: [UInt8]) -> Bool {
+        token.count > 1 && token[0] == UInt8(ascii: ".")
+    }
+
     // MARK: - 足す・消す
 
     func add(_ items: [Item]) {
@@ -152,13 +157,16 @@ final class FileIndex {
     // MARK: - 探す
 
     /// すべての語を含むものを返す。すべての語が名前に含まれるものが先で、その中では変更日時の新しい順。
+    /// `folder`（ホームから見たパス）を渡すと、そのフォルダの下にあるものだけを返し、語はフォルダより下の部分にだけ当てる。
     /// `isCancelled`がtrueを返したら、途中でやめてnilを返す
-    func search(_ query: String, limit: Int = 200, isCancelled: () -> Bool = { false }) -> Result? {
+    func search(_ query: String, under folder: String? = nil, limit: Int = 200, isCancelled: () -> Bool = { false }) -> Result? {
         let toks = Self.tokens(query)
         guard !toks.isEmpty else { return Result(items: [], total: 0) }
         // いちばん長い語がいちばん当たりにくいので、それで全体を探し、残りの語は当たった件の中だけで確認する
         let order = toks.sorted { $0.count > $1.count }
         let first = order[0], rest = Array(order.dropFirst())
+        let firstIsExtension = Self.isExtension(first)
+        let scope: [UInt8] = folder.map { $0.isEmpty ? [] : Self.normalize($0) + [UInt8(ascii: "/")] } ?? []
 
         lock.lock(); defer { lock.unlock() }
         var top = TopK(limit: limit)
@@ -196,17 +204,40 @@ final class FileIndex {
                     checked += 1
                     if checked & 0x3FFF == 0, isCancelled() { cancelled = true; break }
                     guard flags[i] & 2 == 0 else { continue }
+                    // 範囲のフォルダの下にあるものだけ。語は、範囲のフォルダより下の部分に当てる
+                    var below = start
+                    if !scope.isEmpty {
+                        guard end - start > scope.count else { continue }
+                        var inside = true
+                        for k in 0..<scope.count where h[start + k] != scope[k] {
+                            inside = false
+                            break
+                        }
+                        guard inside else { continue }
+                        below = start + scope.count
+                    }
+                    let isDirectory = flags[i] & 1 != 0
+                    func hasSuffix(_ t: [UInt8]) -> Bool {
+                        guard !isDirectory, end - below >= t.count else { return false }
+                        for k in 0..<t.count where h[end - t.count + k] != t[k] { return false }
+                        return true
+                    }
+                    if firstIsExtension {
+                        guard hasSuffix(first) else { continue }
+                    } else if pos < below {
+                        guard find(first, below, end) != nil else { continue }
+                    }
                     var all = true
-                    for t in rest where find(t, start, end) == nil {
+                    for t in rest where Self.isExtension(t) ? !hasSuffix(t) : find(t, below, end) == nil {
                         all = false
                         break
                     }
                     guard all else { continue }
+                    // 拡張子の語は、名前に含まれるものとして数える
                     let nameAt = Int(hayName[i])
-                    var inName = pos >= nameAt // 最初の語は、当たった位置が名前の中かどうかで分かる
-                    if !inName, find(first, nameAt, end) != nil { inName = true }
+                    var inName = firstIsExtension || pos >= nameAt || find(first, nameAt, end) != nil
                     if inName {
-                        for t in rest where find(t, nameAt, end) == nil {
+                        for t in rest where !Self.isExtension(t) && find(t, nameAt, end) == nil {
                             inName = false
                             break
                         }
@@ -218,6 +249,18 @@ final class FileIndex {
         }
         if cancelled { return nil }
         return Result(items: top.sorted().map { itemLocked(Int($0)) }, total: total)
+    }
+
+    /// `folder`（ホームから見たパス）の下に、1件でも入っているか。インデックスに入れないフォルダかどうかを見分けるのに使う
+    func contains(under folder: String) -> Bool {
+        let needle: [UInt8] = [0] + Self.normalize(folder) + [UInt8(ascii: "/")]
+        lock.lock(); defer { lock.unlock() }
+        var from = 0
+        while let pos = Self.find(needle, in: hay, from: from) {
+            if flags[indexLocked(ofHayPosition: pos + 1)] & 2 == 0 { return true }
+            from = pos + 1
+        }
+        return false
     }
 
     /// `needle`が`hay[from..<to]`の中で最初に現れる位置

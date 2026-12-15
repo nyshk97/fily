@@ -130,6 +130,19 @@ final class ColumnBrowserTests: XCTestCase {
         b.reload(loader: { e in e.path == "place:最近" ? [self.file("/h/Downloads/a.png")] : self.load(e) })
         XCTAssertEqual(b.current?.name, "a.png")
     }
+
+    func testLocationIsWhatTheFocusedColumnShows() {
+        var b = make()
+        XCTAssertEqual(b.location?.name, "最近") // 開いた直後は「最近」の中にいる
+        b.moveLeft()
+        XCTAssertEqual(b.location?.name, "最近") // 場所の一覧では、選んでいる場所
+        b.moveVertical(1, loader: load)
+        XCTAssertEqual(b.location?.name, "ホーム")
+        b.moveRight(loader: load) // station を選ぶ（中身はホーム）
+        XCTAssertEqual(b.location?.name, "ホーム")
+        b.moveRight(loader: load) // station の中へ
+        XCTAssertEqual(b.location?.path, "/h/station")
+    }
 }
 
 final class RecentSortTests: XCTestCase {
@@ -296,6 +309,50 @@ final class FileIndexTests: XCTestCase {
         XCTAssertEqual(one.1, 500_000) // 全件に当たっている
         XCTAssertEqual(rare.1, 1)
     }
+
+    /// 範囲のフォルダの下だけを返し、語はフォルダより下の部分にだけ当てる
+    func testSearchUnderFolder() {
+        let index = FileIndex()
+        index.add([
+            item("Downloads", dir: true), item("Downloads/a.png", modified: 30), item("Downloads/sub", dir: true, modified: 5),
+            item("Downloads/sub/b.png", modified: 20), item("Downloads/downloads-list.txt", modified: 10),
+            item("Downloads2/c.png", modified: 99), item("Desktop/d.png", modified: 98),
+        ])
+        func under(_ q: String, _ folder: String) -> [String] { index.search(q, under: folder)!.items.map(\.path) }
+        XCTAssertEqual(under("png", "Downloads"), ["Downloads/a.png", "Downloads/sub/b.png"]) // 名前が似た隣のフォルダは入らない
+        XCTAssertEqual(under("downloads", "Downloads"), ["Downloads/downloads-list.txt"]) // 範囲のフォルダの名前には当てない
+        XCTAssertEqual(under("sub", "Downloads"), ["Downloads/sub", "Downloads/sub/b.png"]) // 下の階層のフォルダの名前には当てる
+        XCTAssertEqual(under("png", "downloads/SUB"), ["Downloads/sub/b.png"]) // 大文字小文字は無視する
+        XCTAssertEqual(under("png", ""), ["Downloads2/c.png", "Desktop/d.png", "Downloads/a.png", "Downloads/sub/b.png"]) // 空ならホーム全体
+        XCTAssertEqual(index.search("png", under: "Downloads")!.total, 2)
+    }
+
+    /// ドットで始まる語は、名前の末尾にだけ当てる。フォルダには当てない
+    func testExtensionToken() {
+        let index = FileIndex()
+        index.add([
+            item("shots/a.png", modified: 40), item("shots/IMG.PNG", modified: 30), item("shots/x.png.zip", modified: 20),
+            item("pngs/readme.txt", modified: 10), item("shots/old.png", dir: true, modified: 50), item("a-dir/z.png", modified: 60),
+        ])
+        XCTAssertEqual(names(index, ".png"), ["a-dir/z.png", "shots/a.png", "shots/IMG.PNG"])
+        XCTAssertEqual(names(index, ".PNG"), ["a-dir/z.png", "shots/a.png", "shots/IMG.PNG"])
+        // 名前に語が入っているものが先（z.pngは「a」がパスにだけある）
+        XCTAssertEqual(names(index, "a .png"), ["shots/a.png", "a-dir/z.png"])
+        XCTAssertEqual(names(index, ".zip"), ["shots/x.png.zip"])
+        XCTAssertEqual(index.search(".png", under: "shots")!.items.map(\.path), ["shots/a.png", "shots/IMG.PNG"])
+        XCTAssertEqual(names(index, "."), ["a-dir/z.png", "shots/old.png", "shots/a.png", "shots/IMG.PNG", "shots/x.png.zip", "pngs/readme.txt"]) // 1文字のドットは普通の語
+    }
+
+    func testContainsUnderFolder() {
+        let index = FileIndex()
+        index.add([item("Downloads", dir: true), item("Downloads/a.png"), item("Desktop", dir: true)])
+        XCTAssertTrue(index.contains(under: "Downloads"))
+        XCTAssertTrue(index.contains(under: "downloads"))
+        XCTAssertFalse(index.contains(under: "Download")) // 前方一致するだけのフォルダ
+        XCTAssertFalse(index.contains(under: "Desktop")) // 中身が入っていない
+        index.removeSubtree("Downloads/a.png")
+        XCTAssertFalse(index.contains(under: "Downloads"))
+    }
 }
 
 final class IndexRulesTests: XCTestCase {
@@ -327,5 +384,47 @@ final class IndexRulesTests: XCTestCase {
         XCTAssertFalse(IndexRules.shouldDescend("proj/node_modules"))
         XCTAssertFalse(IndexRules.shouldDescend("Library"))
         XCTAssertTrue(IndexRules.shouldDescend("Library/Caches/capit"))
+    }
+}
+
+final class SearchScopeTests: XCTestCase {
+    private let home = "/Users/me"
+    private func file(_ path: String) -> FileEntry { FileEntry(path: path, name: (path as NSString).lastPathComponent, kind: .file) }
+    private func dir(_ path: String) -> FileEntry { FileEntry(path: path, name: (path as NSString).lastPathComponent, kind: .folder) }
+
+    func testScopeFromLocation() {
+        let recent = FileEntry(path: "place:recent", name: "最近", kind: .place("clock"))
+        let downloads = FileEntry(path: "/Users/me/Downloads", name: "ダウンロード", kind: .place("arrow.down.circle"))
+        let homePlace = FileEntry(path: home, name: "me", kind: .place("house"))
+        func of(_ e: FileEntry?) -> SearchScope { SearchScope.of(e, home: home, recentPath: "place:recent") }
+        XCTAssertEqual(of(recent), .recent)
+        XCTAssertEqual(of(downloads), .folder(path: "/Users/me/Downloads", name: "ダウンロード", symbol: "arrow.down.circle"))
+        XCTAssertEqual(of(homePlace), .home) // ホームそのものは、ホーム全体と同じ
+        XCTAssertEqual(of(dir("/Users/me/Downloads/invoices")), .folder(path: "/Users/me/Downloads/invoices", name: "invoices", symbol: nil))
+        XCTAssertEqual(of(file("/Users/me/a.txt")), .home)
+        XCTAssertEqual(of(nil), .home)
+        XCTAssertEqual(of(recent).label, "最近")
+        XCTAssertEqual(of(dir("/Users/me/x")).symbol, "folder.fill")
+    }
+
+    func testFilterList() {
+        let recents = [
+            file("/Users/me/Downloads/a.png"), dir("/Users/me/Downloads/png-folder"), file("/Users/me/Desktop/B.PNG"),
+            file("/Users/me/Library/Caches/capit/shot.png"), file("/Users/me/Downloads/notes.txt"),
+        ]
+        func names(_ q: String, base: String = "/Users/me") -> [String] { EntryFilter.filter(recents, query: q, base: base).items.map(\.name) }
+        XCTAssertEqual(names(".png"), ["a.png", "B.PNG", "shot.png"]) // フォルダには当てない。大文字小文字は無視する
+        XCTAssertEqual(names("png"), ["a.png", "png-folder", "B.PNG", "shot.png"]) // 渡した順のまま
+        XCTAssertEqual(names("capit"), ["shot.png"]) // パスにも当てる
+        XCTAssertEqual(names("downloads", base: "/Users/me/Downloads"), []) // base より上には当てない
+        XCTAssertEqual(names("notes downloads"), ["notes.txt"])
+        XCTAssertEqual(names("   "), [])
+        XCTAssertEqual(EntryFilter.filter(recents, query: "png", base: home, limit: 2).total, 4)
+        XCTAssertEqual(EntryFilter.filter(recents, query: "png", base: home, limit: 2).items.count, 2)
+    }
+
+    func testFilterPutsNameMatchesFirst() {
+        let list = [file("/Users/me/fily/docs/readme.md"), file("/Users/me/notes/fily-plan.md")]
+        XCTAssertEqual(EntryFilter.filter(list, query: "fily", base: home).items.map(\.name), ["fily-plan.md", "readme.md"])
     }
 }

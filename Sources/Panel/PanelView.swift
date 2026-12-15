@@ -10,6 +10,8 @@ enum PanelLayout {
     static let panePadding: CGFloat = 6
     static let pathBarHeight: CGFloat = 22
     static let footerHeight: CGFloat = 26
+    /// 検索結果の下の「ホーム全体ではN件」の行
+    static let otherScopeHeight: CGFloat = 30
     /// 場所の一覧の右に並べる列の数
     static let paneCount = 3
 }
@@ -20,7 +22,12 @@ struct PanelActions {
     let selectResult: (_ row: Int) -> Void
     /// 右クリックのメニューを出す。行はもう選んである
     let contextMenu: (FileEntry, NSEvent, NSView) -> Void
-    let beginSearch: () -> Void
+    /// 虫眼鏡（⌘Fと同じ）。検索欄を出していなければ出し、出していれば範囲を切り替える
+    let find: () -> Void
+    /// 結果の下の「ホーム全体ではN件」の行
+    let toggleScope: () -> Void
+    /// 範囲のチップの×
+    let widenScope: () -> Void
     let open: (FileEntry) -> Void
     let drag: (FileEntry, NSEvent) -> Void
 }
@@ -36,7 +43,11 @@ struct PanelView: View {
             if model.searchActive {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    SearchField(text: $model.query, placeholder: "名前かパスで絞り込む")
+                    if model.scope != .home {
+                        ScopeChip(scope: model.scope, onClose: actions.widenScope)
+                    }
+                    SearchField(text: $model.query, placeholder: "名前かパスで絞り込む（.pngで拡張子）")
+                    scopeHint
                 }
                 .padding(.horizontal, 12)
                 .frame(height: PanelLayout.searchHeight)
@@ -65,6 +76,27 @@ struct PanelView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: PanelLayout.radius))
         .overlay(RoundedRectangle(cornerRadius: PanelLayout.radius).strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+    }
+
+    /// 検索欄の右の案内。⌘Fで切り替える先
+    @ViewBuilder
+    private var scopeHint: some View {
+        if let other = model.otherScope {
+            HStack(spacing: 4) {
+                keycap("⌘F")
+                Text(other == .home ? "ホーム全体" : "「\(other.label)」に戻す")
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+        }
+    }
+
+    private func keycap(_ key: String) -> some View {
+        Text(key).foregroundStyle(.primary)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)))
     }
 
     // MARK: - 場所
@@ -144,8 +176,7 @@ struct PanelView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if model.results.isEmpty {
-                        Text(model.index.isBuilding ? "インデックスを作っています" : "当てはまるファイルがありません")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
+                        Text(emptyMessage).font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
                     }
                     ForEach(Array(model.results.enumerated()), id: \.element.id) { row, entry in
                         ResultRow(entry: entry, tokens: tokens, selected: row == model.resultSelection)
@@ -166,6 +197,7 @@ struct PanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) { otherScopeRow }
         Divider()
         Group {
             if let e = model.current {
@@ -176,6 +208,36 @@ struct PanelView: View {
         }
         .frame(width: previewWidth)
         .frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var emptyMessage: String {
+        if model.index.isBuilding, model.scope != .recent { return "インデックスを作っています" }
+        return model.scope == .home ? "当てはまるファイルがありません" : "「\(model.scope.label)」の中には見つかりません"
+    }
+
+    /// 結果の下に、もう一方の範囲での件数を出す。押すか⌘Fで切り替える
+    @ViewBuilder
+    private var otherScopeRow: some View {
+        if let other = model.otherScope, let n = model.otherTotal {
+            VStack(spacing: 0) {
+                Divider()
+                HStack(spacing: 0) {
+                    Text(other == .home ? "ホーム全体では" : "「\(other.label)」では")
+                    Text(" \(n) ").foregroundStyle(.primary).monospacedDigit()
+                    Text("件")
+                    Spacer(minLength: 8)
+                    keycap("⌘F")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(height: PanelLayout.otherScopeHeight)
+                .background(Color(nsColor: .windowBackgroundColor))
+                .contentShape(Rectangle())
+                .onTapGesture { actions.toggleScope() }
+            }
+        }
     }
 
     private func rowState(column: Int, row: Int) -> EntryRow.State {
@@ -238,7 +300,7 @@ struct PanelView: View {
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(model.searchActive ? 0.18 : 0.08)))
             .contentShape(Rectangle())
-            .onTapGesture { actions.beginSearch() }
+            .onTapGesture { actions.find() }
             .help("名前かパスで絞り込む（⌘F）")
             Text(Env.versionLabel)
         }
@@ -255,6 +317,37 @@ struct PanelView: View {
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)))
             Text(label)
         }
+    }
+}
+
+/// 検索欄の左に出す、範囲のチップ。×でホーム全体に広げる
+struct ScopeChip: View {
+    let scope: SearchScope
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: scope.symbol).font(.system(size: 11))
+            Text(Self.shortened(scope.label)).lineLimit(1)
+            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onClose)
+                .help("ホーム全体に広げる（欄が空のときのBackspaceでも同じ）")
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Color.accentColor)
+        .padding(.leading, 7).padding(.trailing, 3)
+        .frame(height: 22)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.15)))
+        .fixedSize()
+    }
+
+    /// 長いフォルダ名は中央を省略する。チップは縮めずに出すので、ここで長さを抑える
+    static func shortened(_ s: String, max: Int = 24) -> String {
+        guard s.count > max else { return s }
+        let half = (max - 1) / 2
+        return String(s.prefix(half)) + "…" + String(s.suffix(half))
     }
 }
 
