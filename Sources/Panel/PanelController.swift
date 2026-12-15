@@ -64,6 +64,8 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     /// Quick Lookを出している間はtrue。キー入力を失っても閉じない
     private(set) var quickLooking = false
     private var quickLookObserver: NSObjectProtocol?
+    /// Quick Lookが閉じるアニメーションの途中に、出すよう頼まれたときはtrue。閉じ終わってから出す
+    private var quickLookPending = false
     private var keepOpenUntil = Date.distantPast
     private var lastAction = ""
     /// 右クリックのメニューを出している間はtrue。キー入力を失っても閉じない
@@ -107,7 +109,17 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         hosting = host
 
         panel.onResignKey = { [weak self] in
-            guard let self, self.isOpen, !self.closing, !self.dragging, !self.quickLooking, !self.menuOpen else { return }
+            guard let self, self.isOpen, !self.closing, !self.dragging, !self.menuOpen else { return }
+            // Quick Lookのパネルは、出し終えたときに自分をキーウィンドウにする。キー入力はFilyのパネルで受けるので、取り直す
+            if self.quickLooking {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isOpen, self.quickLooking, !self.panel.isKeyWindow else { return }
+                    self.panel.makeKey()
+                    self.focusInput()
+                    Log.write("quicklook.key_retaken")
+                }
+                return
+            }
             // Quick Lookやメニューを閉じた直後は、一時的にキー入力を失う。取り直すので閉じない
             if Date() < self.keepOpenUntil {
                 DispatchQueue.main.async { [weak self] in
@@ -161,6 +173,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     func close(_ reason: CloseReason) {
         guard isOpen else { return }
         closing = true
+        quickLookPending = false
         if quickLooking { endQuickLook(restoreFocus: false) }
         panel.orderOut(nil)
         closing = false
@@ -243,7 +256,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         switch Int(event.keyCode) {
         case kVK_Escape:
             // Quick Look → 検索 → パネル、の順に閉じる
-            if quickLooking { toggleQuickLook() } else if searching { endSearch() } else { close(.escape) }
+            if quickLooking || quickLookPending { toggleQuickLook() } else if searching { endSearch() } else { close(.escape) }
             return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if flags.isEmpty { perform(.paste); return true }
@@ -251,11 +264,12 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             return false
         case kVK_Space where flags.isEmpty:
             // Finderと同じく、spaceでQuick Lookを出し入れする。検索欄に打っている間は、語の区切りの空白にする
-            if searching, !resultsFocused, !quickLooking { return false }
-            perform(.quickLook)
+            if searching, !resultsFocused, !quickLooking, !quickLookPending { return false }
+            // 押したままにしたときのキーリピートで、出し入れを繰り返さない
+            if !event.isARepeat { perform(.quickLook) }
             return true
         case kVK_ANSI_Y where flags == .command:
-            perform(.quickLook)
+            if !event.isARepeat { perform(.quickLook) }
             return true
         case kVK_ANSI_F where flags == .command:
             beginSearch()
@@ -406,11 +420,28 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
 
     private func toggleQuickLook() {
         guard let ql = QLPreviewPanel.shared() else { return }
+        if quickLookPending {
+            // 閉じ終わるのを待っている間にもう一度押したら、出すのをやめる
+            quickLookPending = false
+            Log.write("quicklook.pending_cancelled")
+            return
+        }
         if quickLooking {
             keepOpenUntil = Date().addingTimeInterval(0.6)
             endQuickLook(restoreFocus: true)
             return
         }
+        // 閉じるアニメーションの途中で出すと、閉じ終わったときに、出したばかりのQuick Lookも一緒に閉じる。閉じ終わってから出す
+        if ql.isVisible {
+            quickLookPending = true
+            Log.write("quicklook.pending")
+            showQuickLookWhenClosed(attempts: 20)
+            return
+        }
+        showQuickLook(ql)
+    }
+
+    private func showQuickLook(_ ql: QLPreviewPanel) {
         quickLooking = true
         // パネルより手前に出す
         ql.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
@@ -418,19 +449,38 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         quickLookObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: ql, queue: .main) { [weak self] _ in
             self?.endQuickLook(restoreFocus: true)
         }
-        // Quick Lookのパネルは、アクティブでないアプリではキー入力を受けられない。そのまま出すと、キー入力が前面のアプリへ流れる。
-        // 表示だけさせて、キー入力はFilyのパネルが受け続け、↑↓・⌘Y・Escを自分で処理する
-        ql.orderFrontRegardless()
-        panel.makeKey()
-        focusInput()
-        // 中身の持ち主を探し直させる。検索欄を出していないときは、これをしないとFilyのパネルに問い合わせが来ない
+        // 中身の持ち主を決めて、中身を読ませてから出す。先に出すと、「項目が選択されていません」で出たあとに、
+        // 中身に合わせて位置と大きさが変わってカクつく。検索欄を出していないときは、updateControllerを呼ばないとFilyのパネルに問い合わせが来ない
         ql.updateController()
         if ql.currentController == nil {
             ql.dataSource = self
             ql.delegate = self
         }
         ql.reloadData()
+        // `orderFront`で出す。`orderFrontRegardless`だと、Quick Lookの出し方（位置の計算と広がるアニメーション）を通らず、
+        // 画面の左下に「項目が選択されていません」で出てから、中身に合わせて動く。
+        // `makeKeyAndOrderFront`も使わない。Quick Lookのパネルは、アクティブでないアプリではキー入力を受けられず、キー入力が前面のアプリへ流れる。
+        // キー入力はFilyのパネルが受け続け、↑↓・⌘Y・Escを自分で処理する（出し終えたときにQuick Lookがキーウィンドウを取るので、onResignKeyで取り直す）
+        ql.orderFront(nil)
+        panel.makeKey()
+        focusInput()
         Log.write("quicklook.shown visible=\(ql.isVisible ? 1 : 0) panel_key=\(panel.isKeyWindow ? 1 : 0)")
+    }
+
+    /// 閉じるアニメーションが終わるのを待ってから出す。50msごとに見て、1秒たっても閉じ終わらなければ、そのまま出す
+    private func showQuickLookWhenClosed(attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self, self.quickLookPending else { return }
+            guard self.isOpen, !self.dragging else { self.quickLookPending = false; return }
+            guard let ql = QLPreviewPanel.shared() else { self.quickLookPending = false; return }
+            if attempts > 0, ql.isVisible {
+                self.showQuickLookWhenClosed(attempts: attempts - 1)
+                return
+            }
+            self.quickLookPending = false
+            Log.write("quicklook.pending_done waited=\((20 - attempts + 1) * 50)ms")
+            self.showQuickLook(ql)
+        }
     }
 
     private func endQuickLook(restoreFocus: Bool) {
@@ -539,9 +589,9 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 case "right": if !model.searchActive { model.moveRight(); refreshQuickLook() }
                 case "left": if !model.searchActive { model.moveLeft(); refreshQuickLook() }
                 case "escape":
-                    if quickLooking { toggleQuickLook() } else if model.searchActive { endSearch() } else { close(.escape) }
+                    if quickLooking || quickLookPending { toggleQuickLook() } else if model.searchActive { endSearch() } else { close(.escape) }
                 case "space":
-                    if !(model.searchActive && !resultsFocused && !quickLooking) { perform(.quickLook) }
+                    if !(model.searchActive && !resultsFocused && !quickLooking && !quickLookPending) { perform(.quickLook) }
                 case "hidden":
                     model.toggleHidden()
                     refreshQuickLook()

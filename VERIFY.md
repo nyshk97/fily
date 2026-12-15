@@ -89,6 +89,14 @@ swiftc -O scripts/verify/rightclick.swift -o /tmp/fily-rightclick
 
 Quick Lookを閉じたあとは、`--dump`の`quickLookVisible`がfalseになっていることまで見る。ログの`quicklook.closed`だけでは、ウィンドウが画面に残っていても気づけない。
 
+Quick Lookの出し入れは、検証フックではなく、`desktop`系のツールの`key`で実際のキーを送って確認する。フックはキーの処理を通らず、キーウィンドウの取り合いも起きないので、次の3つを見逃す。
+
+- 開いてすぐ出す: `key`で`alt+shift+space space`と続けて送り、すぐに`screenshot`する。画面の左下に「項目が選択されていません」が写れば、出し方が崩れている。続けて`Down`を送り、中身が次のファイルに変わることで、キー入力がFilyに戻っているのを見る（ログの`quicklook.key_retaken`）
+- 素早く出し直す: 出している間に`space space`と送る。閉じるアニメーションの途中の2回目が、ログの`quicklook.pending` → `quicklook.pending_done`を通って、Quick Lookが出たままになる
+- 全画面のアプリの上: 全画面にしたテキストエディットの上で同じことをして、最後にテキストエディットの書類が空のままか（キーが漏れていないか）を`osascript -e 'tell application "TextEdit" to get text of front document'`で見る
+
+`/System/Library/Desktop Pictures/`の`.heic`を`sips -s format png`で`~/Desktop`に書き出すと、「最近」の先頭に画像が並ぶ。終わったら消す。
+
 ## 人が確認するもの
 
 - フルディスクアクセスとアクセシビリティの許可（システム設定のスイッチ）

@@ -44,6 +44,11 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+### 🐛 Fixed
+- spaceでQuick Lookを出したとき、「項目が選択されていません」と一瞬出てから中身に切り替わり、位置と大きさがカクつくのを修正
+- spaceを素早く2回押したとき、Quick Lookが出ずに閉じたままになるのを修正
+- spaceを押したままにしたとき、Quick Lookが出たり消えたりを繰り返すのを修正
+
 ## [0.2.0] - 2026-12-15
 
 ### ✨ Added

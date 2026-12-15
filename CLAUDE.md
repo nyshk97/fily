@@ -62,8 +62,9 @@ Finderの代わりに、よく使う操作だけを持つ。Finderは消さな�
 ## 罠
 
 - 掴んでいる間にパネルを隠す方法は`orderOut`にする。`alphaValue = 0`と`ignoresMouseEvents = true`で隠すと、ドラッグの終わりの知らせが来なくなる（2026-12-15）
-- `QLPreviewPanel`は`makeKeyAndOrderFront`で出さない。アクティブでないアプリではキー入力を受けられず、打ったキーが前面のアプリへ流れる。`orderFrontRegardless`で表示だけさせて、キーはFilyのパネルで処理する（2026-12-15）
-- `QLPreviewPanel`を出したあとは`updateController()`を呼ぶ。キー入力の受け先がテキストの入力欄でないとき、呼ばないとパネルに中身の問い合わせが来ず、「項目が選択されていません」になる。閉じるのは`close()`で、`orderOut`だと画面に残ることがある（2026-12-15）
+- `QLPreviewPanel`は`makeKeyAndOrderFront`で出さない。アクティブでないアプリではキー入力を受けられず、打ったキーが前面のアプリへ流れる。`orderFront`で出し、キーはFilyのパネルで処理する。Quick Lookは広がるアニメーションを終えると自分をキーウィンドウにするので、`onResignKey`でFilyのパネルが取り直す。`orderFrontRegardless`は使わない。Quick Lookの出し方を通らず、画面の左下に「項目が選択されていません」で出てから中身に合わせて動き、カクつく（2026-12-15）
+- `QLPreviewPanel`は、`updateController()`と`reloadData()`を済ませてから出す。キー入力の受け先がテキストの入力欄でないとき、`updateController()`を呼ばないとパネルに中身の問い合わせが来ず、「項目が選択されていません」になる。閉じるのは`close()`で、`orderOut`だと画面に残ることがある（2026-12-15）
+- `QLPreviewPanel`の`close()`は、閉じるアニメーション（約0.2秒）が終わってから本当に閉じる。その途中で出し直すと、閉じ終わったときに出したばかりのQuick Lookも閉じる。`isVisible`がfalseになるのを待ってから出す（`quickLookPending`。2026-12-15）
 - 右クリックのメニューやQuick Lookを閉じた直後は、パネルが一時的にキー入力を失う。その間は「キー入力を失ったら閉じる」を止めて、取り直す（`keepOpenUntil`・`menuOpen`）
 - `FileManager.contentsOfDirectory(at:)`は、シンボリックリンクのURLを渡すと中身を返さない。リンク先を読んで、パスだけリンクの側に付け替える（`DirectoryLister.entries(in:)`）
 - FSEventsは実体のパスで知らせてくる。ホームから見たパスに直してから、除外のルールを当てる（`HomeIndex.apply`）。順番を逆にすると、`~/Library`の下に実体があるDropboxとCapitのキャッシュの変更が捨てられる
