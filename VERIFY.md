@@ -1,0 +1,84 @@
+# Filyの動作確認
+
+## ビルドとテスト
+
+```sh
+mise run test    # 単体テスト（Sources/Coreの純粋関数。検索の時間も測る）
+mise run run     # dev版をビルドして/Applications/Fily Dev.appに置き、起動し直す
+mise run log     # dev版のログ（~/Library/Logs/fily/fily-dev.log）
+```
+
+検索の時間は、テストのログの`SPEED`の行に出る。
+
+```sh
+grep SPEED build/xcodebuild-test.log
+```
+
+## 検証用のホーム
+
+フルディスクアクセスを許可していないMacや、決まった中身で確認したいときは、検証用のホームを作ってdev版に読ませる。
+
+```sh
+FB="$HOME/Library/Application Support/Fily Dev/verify"
+python3 scripts/verify/make_fixture_home.py "$FB"
+defaults write io.github.nyshk97.fily.dev home "$FB/home"   # 元に戻すときは defaults delete io.github.nyshk97.fily.dev home
+mise run run
+```
+
+`$FB/home`がホーム、`$FB/outside`がホームの外（リンク先）になる。中身は、ホームの外へのリンク（`station`）、Dropboxのリンク、深い場所のリンク、リンク先がないリンク、隠しファイル、パッケージ、`node_modules`・`.git`・`build`、NFDの名前のファイル。
+
+環境変数`FILY_HOME`でも差し替えられるが、`open`で起動したアプリには届かないので、`defaults`を使う。
+
+## 検証フック（dev版だけ）
+
+動いているdev版に、実行ファイルを引数付きで起動して渡す。引数は左から順に実行される。
+
+```sh
+B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
+"$B" --show 300,900 --dump /tmp/fily.json --snapshot /tmp/fily.png
+```
+
+| 引数 | 動き |
+|---|---|
+| `--open [x,y]` | ホットキーと同じ処理で開く。キー入力を取る。座標はAppKitの画面座標 |
+| `--show [x,y]` | キー入力も入力ソースも取らずに、表示だけする |
+| `--hide` | 閉じる |
+| `--key down\|up\|left\|right\|escape` | 選択を動かす |
+| `--select <列>,<行>` | クリックと同じ選び方をする。列0が場所の一覧 |
+| `--query <文字列>` | 検索欄に入れる。結果は別のスレッドで出るので、続けて`--dump`する |
+| `--action paste\|open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に貼る・開く |
+| `--reload` | 列の中身を読み直す |
+| `--appearance light\|dark\|system` | パネルの見た目を切り替える |
+| `--dump <json>` | 状態を書き出す。列・選択・検索結果・インデックスの件数・権限・ペーストボード・最後の操作 |
+| `--dump-index <txt>` | インデックスに入っているパスをすべて書き出す |
+| `--snapshot <png>` | パネルを画像で保存する |
+
+`--show`と`--dump`と`--snapshot`は、フォーカスを取らないので、人が作業中でも使える。
+
+## ドラッグ
+
+パネルは前面のアプリを切り替えないので、`station`のMCPの`desktop`系のツールではドラッグできない。合成したマウスのイベントを送るツールを使う。
+
+```sh
+swiftc -O scripts/verify/drag.swift -o /tmp/fily-drag
+/tmp/fily-drag <x1> <y1> <x2> <y2> "Fily Dev"            # 落とす
+/tmp/fily-drag <x1> <y1> <x2> <y2> "Fily Dev" escape     # Escで取り消す（落とし損ねる）
+```
+
+- 座標は、左上が原点の画面座標。行の中心は`--dump`の`panes[].rowCenters`に出る
+- 開始点のいちばん手前のウィンドウが指定のアプリでなければ、何もせずに終わる
+- Claude CodeのBashからは、sandboxを無効にして実行する
+- 判定は、ログの`drag.ended operation=`で行う。1なら落ちて`panel.closed reason=dropped`、0なら`panel.restored_after_drag`
+- 落とす先は、全画面にしたテキストエディットのリッチテキストの書類が使える。実行する前に`ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}'`で、人が画面を触っていないことを確認する
+
+## キー入力
+
+`desktop`系のツールの`key`と`type`は、前面のアプリを指定すれば、キー入力を受けているFilyのパネルに届く。↑↓・←→・⌘Y・⌘⇧C・ホットキー（dev版は⌥⇧Space）を確認できる。
+
+## 人が確認するもの
+
+- フルディスクアクセスとアクセシビリティの許可（システム設定のスイッチ）
+- MacBookの全画面のアプリでの、掴んで落とす操作の手触り
+- 内蔵だけのときと、内蔵 + Studio Displayのときの、パネルの出る位置
+- 普段渡しているアプリで、Enterで貼ったものがファイルとして受け取られるか
+- かなで変換している途中のEnter・⌃J・⌃Kが、IMEに渡るか

@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filyパネルのモック（カラム表示）</title>
+<style>
+:root {
+  --page: #f3f2ee; --ink: #1d1d1f; --dim: #6b6b70; --card: #ffffff; --line: #dcdad3;
+  --app: #e9edf2; --app-ink: #2b2f36; --app-line: #cfd6df; --app-bubble: #ffffff;
+  --panel: rgba(246,246,247,.9); --side: rgba(232,232,236,.6); --panel-ink: #1d1d1f; --panel-dim: #6e6e73;
+  --panel-line: rgba(0,0,0,.13); --field: rgba(0,0,0,.08); --key: rgba(0,0,0,.08); --mark: rgba(255,200,0,.55);
+  --accent: #0a64e0; --folder: #3f9bf0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #161618; --ink: #f2f2f4; --dim: #9a9aa1; --card: #1f1f22; --line: #34343a;
+    --app: #23272e; --app-ink: #dfe3ea; --app-line: #3a404a; --app-bubble: #2d323b;
+    --panel: rgba(32,32,36,.9); --side: rgba(52,50,72,.55); --panel-ink: #f2f2f4; --panel-dim: #a0a0a8;
+    --panel-line: rgba(255,255,255,.14); --field: rgba(255,255,255,.12); --key: rgba(255,255,255,.12); --mark: rgba(255,200,0,.4);
+    --accent: #0a5fd6; --folder: #58b0f8;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px 48px; background: var(--page); color: var(--ink); font: 14px/1.6 -apple-system, "Hiragino Sans", sans-serif; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { color: var(--dim); margin: 0 0 6px; max-width: 900px; }
+.howto { color: var(--dim); margin: 0 0 20px; padding-left: 20px; max-width: 900px; }
+.cards { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; width: 800px; max-width: 100%; }
+.card h2 { font-size: 16px; margin: 0; }
+.card .desc { color: var(--dim); margin: 2px 0 10px; font-size: 13px; }
+.card .size { color: var(--dim); font-size: 12px; }
+.head { display: flex; align-items: baseline; gap: 10px; }
+
+.stage { position: relative; width: 100%; height: 560px; border-radius: 10px; overflow: hidden; background: var(--app); color: var(--app-ink); border: 1px solid var(--app-line); user-select: none; cursor: default; }
+.app-bar { height: 34px; border-bottom: 1px solid var(--app-line); display: flex; align-items: center; padding: 0 12px; font-size: 12px; opacity: .8; }
+.msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.msg { background: var(--app-bubble); border: 1px solid var(--app-line); border-radius: 10px; padding: 8px 12px; max-width: 62%; font-size: 13px; }
+.msg.me { align-self: flex-end; }
+.drop { position: absolute; left: 16px; right: 16px; bottom: 14px; min-height: 92px; border: 2px dashed var(--app-line); border-radius: 12px; padding: 10px 12px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; transition: background .12s, border-color .12s; }
+.drop .ph { opacity: .6; width: 100%; }
+.drop.over { border-color: #0a84ff; background: rgba(10,132,255,.12); }
+.chip { display: inline-flex; align-items: center; gap: 6px; background: var(--app-bubble); border: 1px solid var(--app-line); border-radius: 8px; padding: 3px 8px 3px 6px; font-size: 12px; }
+.hint { position: absolute; right: 12px; top: 44px; font-size: 12px; opacity: .65; pointer-events: none; }
+
+.panel { position: absolute; display: flex; flex-direction: column; background: var(--panel); color: var(--panel-ink); border: 1px solid var(--panel-line); border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0,0,0,.35); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); transition: opacity .12s, transform .12s; overflow: hidden; }
+.panel.wide { width: 720px; height: 400px; }
+.panel.slim { width: 520px; height: 400px; }
+.panel.closed { opacity: 0; transform: scale(.97); pointer-events: none; }
+.panel.dragging { opacity: 0; pointer-events: none; transition: opacity .08s; }
+.panel.back { animation: back .22s ease-out; }
+@keyframes back { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+.search { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--panel-line); }
+.search svg { flex: none; opacity: .6; }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font: 15px -apple-system, "Hiragino Sans", sans-serif; }
+.search input::placeholder { color: var(--panel-dim); }
+.main { flex: 1; min-height: 0; display: flex; }
+.side { flex: 0 0 148px; background: var(--side); border-right: 1px solid var(--panel-line); padding: 6px; overflow: auto; }
+.side .cap { font-size: 11px; color: var(--panel-dim); padding: 2px 8px 4px; }
+.pane { flex: 1 1 0; min-width: 0; overflow: auto; padding: 6px; border-right: 1px solid var(--panel-line); }
+.pane:last-child { border-right: 0; }
+.line { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+.line .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line .a { flex: none; font-size: 11px; color: var(--panel-dim); }
+.line .chev { flex: none; color: var(--panel-dim); font-size: 13px; width: 8px; text-align: right; }
+.line.was { background: var(--field); }
+.line.on { background: var(--accent); color: #fff; }
+.line.on .a, .line.on .chev { color: rgba(255,255,255,.8); }
+.line.on .ic.place { color: #fff; }
+.ic { flex: none; width: 16px; height: 13px; border-radius: 3px; position: relative; }
+.ic.dir { background: var(--folder); }
+.ic.dir::before { content: ""; position: absolute; left: 0; top: -2px; width: 7px; height: 3px; background: var(--folder); border-radius: 2px 2px 0 0; }
+.ic.doc { width: 12px; height: 15px; margin: 0 2px; background: #f5f4ef; border: 1px solid rgba(0,0,0,.25); border-radius: 2px; }
+.ic.doc::after { content: ""; position: absolute; left: 2px; right: 2px; bottom: 2px; height: 3px; border-radius: 1px; background: var(--c, #8e8e93); }
+.ic.place { width: 16px; height: 16px; color: var(--accent); }
+@media (prefers-color-scheme: dark) { .ic.place { color: #6aa9ff; } }
+.empty { padding: 24px 10px; text-align: center; color: var(--panel-dim); font-size: 12px; }
+
+.pv { display: flex; flex-direction: column; padding: 12px; }
+.th { position: relative; border-radius: 6px; overflow: hidden; flex: none; border: 1px solid var(--panel-line); }
+.th.img::before { content: ""; position: absolute; left: 10%; right: 10%; top: 18%; height: 14%; border-radius: 3px; background: rgba(255,255,255,.55); }
+.th.img::after { content: ""; position: absolute; left: 10%; right: 38%; top: 44%; bottom: 16%; border-radius: 3px; background: rgba(255,255,255,.3); }
+.th.doc { background: #f5f4ef; display: flex; align-items: flex-end; }
+.th.doc b { font: 700 10px -apple-system, sans-serif; color: #fff; padding: 1px 5px; border-radius: 3px; margin: 0 0 8% 8%; }
+.th.dir { background: linear-gradient(#7cc0ff, #3f96ee); }
+.pv .th { width: 100%; aspect-ratio: 3 / 2; }
+.pv .pn { font-size: 13px; margin-top: 8px; word-break: break-all; line-height: 1.4; }
+.pv dl { margin: 8px 0 0; font-size: 11px; color: var(--panel-dim); display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; }
+.pv dt { white-space: nowrap; } .pv dd { margin: 0; word-break: break-all; color: var(--panel-ink); opacity: .85; }
+
+.row { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 8px; border-radius: 6px; }
+.row .t { flex: 1; min-width: 0; }
+.row .n { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .p { font-size: 11px; color: var(--panel-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.on { background: var(--accent); color: #fff; } .row.on .p { color: rgba(255,255,255,.8); }
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
+
+.pathbar { display: flex; align-items: center; gap: 4px; padding: 4px 12px; border-top: 1px solid var(--panel-line); font-size: 11px; color: var(--panel-dim); white-space: nowrap; overflow: hidden; }
+.pathbar i { font-style: normal; opacity: .6; }
+.foot { display: flex; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--panel-line); font-size: 11px; color: var(--panel-dim); white-space: nowrap; overflow: hidden; }
+kbd { font: 11px -apple-system, sans-serif; background: var(--key); border-radius: 4px; padding: 1px 5px; margin-right: 3px; color: var(--panel-ink); }
+
+.ghost { position: absolute; z-index: 5; pointer-events: none; display: flex; align-items: center; gap: 8px; background: var(--panel); color: var(--panel-ink); border: 1px solid var(--panel-line); border-radius: 10px; padding: 6px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.3); transform: translate(10px, 10px); }
+.toast { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); background: rgba(20,20,22,.9); color: #fff; font-size: 12px; padding: 6px 12px; border-radius: 999px; opacity: 0; transition: opacity .15s; pointer-events: none; z-index: 6; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast.on { opacity: 1; }
+.ql { position: absolute; inset: 0; background: rgba(0,0,0,.35); display: none; align-items: center; justify-content: center; z-index: 7; }
+.ql.on { display: flex; }
+.ql .box { width: 440px; background: var(--panel); color: var(--panel-ink); border: 1px solid var(--panel-line); border-radius: 12px; padding: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.4); }
+.ql .th { width: 100%; aspect-ratio: 16 / 10; }
+.ql .n { margin-top: 8px; font-size: 13px; }
+.notes { margin-top: 24px; max-width: 900px; color: var(--dim); }
+.notes h2 { font-size: 15px; color: var(--ink); margin: 0 0 6px; }
+.notes ul { margin: 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<h1>Filyパネルのモック（カラム表示）</h1>
+<p class="lead">Finderのカラム表示に寄せた2案です。灰色の枠が全画面のアプリ、その上に出ているのがFilyのパネルで、実物と同じ大きさ（1px = 1pt）で描いています。</p>
+<ul class="howto">
+  <li>開くと「最近」のいちばん新しいファイルを選んだ状態で始まります。↑↓で選ぶと、右にプレビューが出ます。</li>
+  <li>→でフォルダの中へ入り、←で戻ります。「d0ne1s」→「station」→「docs」のようにたどれます。</li>
+  <li>検索欄に打つと、ホーム全体からの絞り込みに切り替わります。消すと、元の場所に戻ります（例:「station md」）。</li>
+  <li>Enterで貼る、⌘Enterで開く、⌘⇧Cでパスをコピー、⌘YでQuick Look、Escで閉じます。</li>
+  <li>ファイルやフォルダをドラッグするとパネルが消えます。点線の枠に落とすと閉じ、ほかの場所で離すとパネルが戻ります。</li>
+  <li>パネルが閉じているときに枠の中をクリックすると、その場所をカーソルの位置としてパネルを出します。</li>
+</ul>
+
+<div class="cards">
+  <section class="card" data-size="wide">
+    <div class="head"><h2>D カラム + 場所</h2><span class="size">720 × 400</span></div>
+    <p class="desc">左に場所の一覧を出したまま、右に3列を並べます。スクショのFinderにいちばん近い形です。</p>
+  </section>
+  <section class="card" data-size="slim">
+    <div class="head"><h2>E カラム2列</h2><span class="size">520 × 400</span></div>
+    <p class="desc">場所の一覧を1列目として扱い、いつも2列だけ見せます。幅が狭く、場所へは←で戻ります。</p>
+  </section>
+</div>
+
+<div class="notes">
+  <h2>このモックで決めたこと</h2>
+  <ul>
+    <li>サムネイルは、選んだファイルのプレビューとして右の列に出します。スクショは名前が日時だけなので、↑↓で選びながらプレビューで見分けます。</li>
+    <li>場所は「最近」「ダウンロード」「デスクトップ」「Capit」「d0ne1s」「Dropbox」の6つにしました。「最近」は3つのフォルダを混ぜて新しい順に並べたものです。</li>
+    <li>検索結果は、名前とパスの2行で1列に出します。フォルダも結果に出ます。検索欄を消すと、打つ前にいた場所に戻ります。</li>
+  </ul>
+</div>
+
+<script>
+(() => {
+  const EXT_COLOR = { pdf: '#e5484d', zip: '#8e8e93', csv: '#30a46c', md: '#6e56cf', swift: '#f76b15', ts: '#3178c6', mp4: '#111', txt: '#8e8e93', json: '#c08a00', yml: '#d6409f', mjs: '#c08a00' };
+  const KIND = { png: 'PNGイメージ', jpeg: 'JPEGイメージ', jpg: 'JPEGイメージ', pdf: 'PDF書類', zip: 'ZIPアーカイブ', csv: 'CSV書類', md: 'Markdown書類', mp4: 'MPEG-4ムービー', swift: 'Swiftのソース', ts: 'TypeScriptのソース', mjs: 'JavaScriptのソース', yml: 'YAML書類', json: 'JSON書類', txt: 'テキスト書類' };
+  const IMG = ['png', 'jpg', 'jpeg', 'gif', 'heic'];
+  const RECENT = [
+    ['~/Library/Caches/capit', '2026-12-15_14-02-11.png', 'たった今'], ['~/Library/Caches/capit', '2026-12-15_13-58-40.png', '4分前'],
+    ['~/Downloads', '請求書_2026-11_サンプル商事.pdf', '12分前'], ['~/Library/Caches/capit', '2026-12-15_13-41-07_edited.png', '21分前'],
+    ['~/Downloads', 'station-1.4.2-arm64.zip', '38分前'], ['~/Desktop', '打ち合わせメモ.md', '1時間前'],
+    ['~/Library/Caches/capit', '2026-12-15_12-30-55.mp4', '1時間前'], ['~/Downloads', 'ga4_export_20261214.csv', '2時間前'],
+    ['~/Downloads', 'IMG_4412.jpeg', '3時間前'], ['~/Desktop', 'ロゴ案_v3.png', '昨日'],
+    ['~/Downloads', '見積書_サンプル工房_1208.pdf', '昨日'], ['~/Library/Caches/capit', '2026-12-14_18-22-03.png', '昨日'],
+    ['~/Downloads', 'fonts.zip', '2日前'], ['~/Desktop', 'スクリーン収録_設定.png', '3日前'],
+  ];
+  const MORE = [
+    ['~/station/docs/station', 'mini.md'], ['~/station/docs', 'operations.md'], ['~/station/docs/workbench', 'ui.md'],
+    ['~/station/scripts', 'release.mjs'], ['~/station/scripts', 'changelog.mjs'], ['~/station', 'CHANGELOG.md'], ['~/station', 'CLAUDE.md'],
+    ['~/mycast/Sources/Launcher', 'LauncherController.swift'], ['~/mycast/Sources/Launcher', 'Paster.swift'],
+    ['~/mycast/Sources/Core', 'PanelPlacement.swift'], ['~/mycast', 'project.yml'], ['~/mycast', 'VERIFY.md'],
+    ['~/capit/Sources/App/Thumbnail', 'ThumbnailPanel.swift'], ['~/capit/Sources/App', 'HotKeys.swift'], ['~/capit', 'CLAUDE.md'],
+    ['~/chrome-extensions', 'CLAUDE.md'], ['~/chrome-extensions', 'tab-trace.zip'], ['~/chrome-extensions/tab-trace', 'manifest.json'],
+    ['~/chrome-extensions/vimimum', 'manifest.json'], ['~/chrome-extensions/notion-ai-copy', 'manifest.json'],
+    ['~/fily', 'CLAUDE.md'], ['~/notes/ideas', 'pricing.md'], ['~/notes/shared', 'memo.md'], ['~/notes', 'README.md'],
+    ['~/sandbox/shared', 'new-service.md'], ['~/sandbox/shared', 'todo.md'],
+    ['~/Dropbox/dotfiles/.claude', 'CLAUDE.md'], ['~/Dropbox/dotfiles/.claude/references', 'swift-projects.md'],
+    ['~/Dropbox/dotfiles/.claude/references', 'personal-mac-apps.md'], ['~/Dropbox', 'Brewfile.txt'],
+    ['~/Documents/書類', '業務委託契約書_サンプル.pdf'], ['~/Documents/書類', '議事録_2026-10.pdf'],
+    ['~/Documents/旅行/2025', '行程表.pdf'], ['~/Documents/旅行/2025', '費用.csv'],
+    ['~/Pictures/書き出し', 'アイコン_1024.png'], ['~/Pictures/書き出し', 'バナー_1200x630.png'],
+    ['~/todo-app/src', 'index.ts'], ['~/kypr/apps/ios', 'project.yml'], ['~/inbox', 'メモ.md'], ['~/Downloads', 'old_report_2026-09.pdf'],
+  ];
+  const mk = ([dir, name, ago], i) => { const dot = name.lastIndexOf('.'), ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+    return { dir, name, path: dir + '/' + name, ago: ago || '', ext, isDir: false, hue: (i * 47 + name.length * 13) % 360, key: (dir + '/' + name).toLowerCase() }; };
+  const RECENTS = RECENT.map(mk);
+  const FILES = RECENTS.concat(MORE.map((m, i) => mk(m, i + 20)));
+  const ROOT = { name: 'd0ne1s', dir: '', path: '~', isDir: true, kids: new Map(), key: '~' };
+  const dirOf = path => { let n = ROOT, p = '~';
+    for (const part of path.split('/').slice(1)) { const parent = p; p += '/' + part;
+      if (!n.kids.has(part)) n.kids.set(part, { name: part, dir: parent, path: p, isDir: true, kids: new Map(), ext: '', ago: '', hue: 0, key: p.toLowerCase() });
+      n = n.kids.get(part); }
+    return n; };
+  FILES.forEach(f => dirOf(f.dir).kids.set(f.name, f));
+  const DIRS = []; (function walk(n) { for (const k of n.kids.values()) if (k.isDir) { DIRS.push(k); walk(k); } })(ROOT);
+  const INDEX = FILES.concat(DIRS.filter(d => !d.path.startsWith('~/Library')));
+  const children = e => e.list || [...e.kids.values()].filter(k => !(e.path === '~' && k.name === 'Library')).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const place = (name, icon, t) => ({ name, icon, place: true, isDir: true, list: t.list, kids: t.kids, path: t.path });
+  const PLACES = [ place('最近', 'clock', { list: RECENTS, path: '最近' }), place('ダウンロード', 'down', dirOf('~/Downloads')), place('デスクトップ', 'desk', dirOf('~/Desktop')),
+    place('Capit', 'cam', dirOf('~/Library/Caches/capit')), place('d0ne1s', 'home', ROOT), place('Dropbox', 'box', dirOf('~/Dropbox')) ];
+
+  const SVG = (d) => `<svg class="ic place" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const PLACE_ICON = { clock: SVG('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>'), down: SVG('<circle cx="8" cy="8" r="6"/><path d="M8 5v6M5.5 8.5L8 11l2.5-2.5"/>'),
+    desk: SVG('<rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 14h4M8 11v3"/>'), cam: SVG('<rect x="2" y="4.5" width="12" height="8.5" rx="1.5"/><circle cx="8" cy="8.8" r="2.3"/><path d="M6 4.5l1-1.5h2l1 1.5"/>'),
+    home: SVG('<path d="M2.5 8L8 3l5.5 5M4 7v6h8V7"/>'), box: SVG('<path d="M8 2l6 3v6l-6 3-6-3V5z"/><path d="M2 5l6 3 6-3M8 8v6"/>') };
+  const H = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const hl = (text, toks) => { if (!toks.length) return H(text);
+    const lower = text.toLowerCase(), on = new Array(text.length).fill(false);
+    for (const t of toks) { let i = 0; while ((i = lower.indexOf(t, i)) >= 0) { for (let k = i; k < i + t.length; k++) on[k] = true; i += t.length; } }
+    let out = '', cur = false;
+    for (let i = 0; i < text.length; i++) { if (on[i] !== cur) { out += on[i] ? '<mark>' : '</mark>'; cur = on[i]; } out += H(text[i]); }
+    return cur ? out + '</mark>' : out; };
+  const icon = e => e.place ? PLACE_ICON[e.icon] : e.isDir ? '<span class="ic dir"></span>'
+    : IMG.includes(e.ext) ? `<span class="ic" style="background:linear-gradient(135deg,hsl(${e.hue} 62% 58%),hsl(${(e.hue + 50) % 360} 55% 34%))"></span>`
+    : `<span class="ic doc" style="--c:${EXT_COLOR[e.ext] || '#8e8e93'}"></span>`;
+  const thumb = e => e.isDir ? '<div class="th dir"></div>'
+    : IMG.includes(e.ext) ? `<div class="th img" style="background:linear-gradient(135deg,hsl(${e.hue} 62% 58%),hsl(${(e.hue + 50) % 360} 55% 34%))"></div>`
+    : `<div class="th doc"><b style="background:${EXT_COLOR[e.ext] || '#8e8e93'}">${H(e.ext.toUpperCase())}</b></div>`;
+  const search = q => { const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = INDEX.filter(e => toks.every(t => e.key.includes(t)));
+    const inName = e => toks.every(t => e.name.toLowerCase().includes(t)) ? 0 : 1;
+    return { toks, items: hit.map((e, i) => [inName(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]).slice(0, 50) }; };
+  const SEARCH_ICON = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>';
+
+  function mount(card) {
+    const wide = card.dataset.size === 'wide', N = wide ? 3 : 2, first = wide ? 1 : 0;
+    const stage = document.createElement('div'); stage.className = 'stage';
+    stage.innerHTML = `
+      <div class="app-bar">全画面のアプリ（チャット）</div>
+      <div class="msgs"><div class="msg">さっきのスクショ、もらえますか?</div><div class="msg me">いま送ります</div><div class="msg">請求書のPDFもお願いします</div></div>
+      <div class="hint">閉じているときは、クリックした場所に出します</div>
+      <div class="drop"><span class="ph">メッセージを入力。ファイルはここに落とす</span></div>
+      <div class="panel ${wide ? 'wide' : 'slim'}">
+        <div class="search">${SEARCH_ICON}<input type="text" placeholder="名前かパスで絞り込む" spellcheck="false" autocomplete="off"></div>
+        <div class="main"></div>
+        <div class="pathbar"></div>
+        <div class="foot"><span><kbd>↩</kbd>貼る</span><span><kbd>⌘↩</kbd>開く</span><span><kbd>⌘⇧C</kbd>パス</span><span><kbd>⌘Y</kbd>Quick Look</span><span><kbd>→</kbd>入る</span><span><kbd>←</kbd>戻る</span></div>
+      </div>
+      <div class="toast"></div><div class="ql"><div class="box"></div></div>`;
+    card.appendChild(stage);
+    const panel = stage.querySelector('.panel'), input = panel.querySelector('input'), main = panel.querySelector('.main'), pathbar = panel.querySelector('.pathbar');
+    const drop = stage.querySelector('.drop'), toastEl = stage.querySelector('.toast'), ql = stage.querySelector('.ql');
+    const st = { q: '', cols: [], fc: 0, res: [], toks: [], rs: 0, open: true };
+    let scrolls = {}, toastTimer = 0;
+
+    const sync = i => { st.cols.length = i + 1; for (const k of Object.keys(scrolls)) if (+k > i) delete scrolls[k];
+      const e = st.cols[i].entries[st.cols[i].sel]; if (e && e.isDir) st.cols.push({ entries: children(e), sel: -1 }); };
+    const reset = () => { st.q = ''; input.value = ''; scrolls = {}; st.cols = [{ entries: PLACES, sel: 0 }]; sync(0); st.fc = 1; st.cols[1].sel = 0; sync(1); };
+    const searching = () => !!st.q.trim();
+    const cur = () => searching() ? st.res[st.rs] : st.cols[st.fc].entries[st.cols[st.fc].sel];
+
+    const lineHTML = (e, ci, j) => { const c = st.cols[ci], cls = j === c.sel ? (ci === st.fc ? 'on' : 'was') : '';
+      return `<div class="line item ${cls}" data-ci="${ci}" data-j="${j}">${icon(e)}<span class="n">${H(e.name)}</span>${e.ago && !e.isDir && st.cols[ci].entries === RECENTS ? `<span class="a">${H(e.ago)}</span>` : ''}${e.isDir && !(wide && ci === 0) ? '<span class="chev">›</span>' : ''}</div>`; };
+    const colHTML = ci => `<div class="pane" data-ci="${ci}">${st.cols[ci].entries.map((e, j) => lineHTML(e, ci, j)).join('') || '<div class="empty">空のフォルダ</div>'}</div>`;
+    const pvHTML = (e, flex) => `<div class="pane pv" ${flex ? `style="flex:${flex}"` : ''}>${thumb(e)}<div class="pn">${H(e.name)}</div><dl><dt>種類</dt><dd>${e.isDir ? 'フォルダ' : H(KIND[e.ext] || '書類')}</dd><dt>追加日</dt><dd>${H(e.ago || '2026-12-03')}</dd><dt>場所</dt><dd>${H(e.dir)}</dd></dl></div>`;
+
+    function render(keep = true) {
+      if (keep) main.querySelectorAll('.pane[data-ci], .side').forEach(p => { scrolls[p.dataset.ci] = p.scrollTop; });
+      const side = wide ? `<div class="side" data-ci="0"><div class="cap">場所</div>${PLACES.map((e, j) => lineHTML(e, 0, j)).join('')}</div>` : '';
+      let html = '';
+      if (searching()) {
+        const r = search(st.q); st.res = r.items; st.toks = r.toks; if (st.rs >= st.res.length) st.rs = Math.max(0, st.res.length - 1);
+        const rows = st.res.map((e, i) => `<div class="row item ${i === st.rs ? 'on' : ''}" data-i="${i}">${icon(e)}<div class="t"><div class="n">${hl(e.name, st.toks)}</div><div class="p">${hl(e.dir, st.toks)}</div></div></div>`).join('');
+        html = `<div class="pane res" style="flex:${wide ? 2 : 1.3}">${rows || '<div class="empty">当てはまるファイルがありません</div>'}</div>` + (st.res[st.rs] ? pvHTML(st.res[st.rs], 1) : '<div class="pane"></div>');
+      } else {
+        let panes = []; for (let i = first; i < st.cols.length; i++) panes.push(colHTML(i));
+        const last = st.cols[st.cols.length - 1], le = last.entries[last.sel]; if (le && !le.isDir) panes.push(pvHTML(le));
+        panes = panes.slice(-N); while (panes.length < N) panes.push('<div class="pane"></div>');
+        html = panes.join('');
+      }
+      main.innerHTML = side + html;
+      main.querySelectorAll('.pane[data-ci], .side').forEach(p => { if (scrolls[p.dataset.ci]) p.scrollTop = scrolls[p.dataset.ci]; });
+      const e = cur();
+      pathbar.innerHTML = !e ? '' : e.place ? H(e.name) : e.path.split('/').map(H).join(' <i>›</i> ');
+      const on = main.querySelector('.on'); if (on) { const sc = on.closest('.pane, .side'), a = on.getBoundingClientRect(), b = sc.getBoundingClientRect();
+        if (a.top < b.top) sc.scrollTop -= b.top - a.top + 6; else if (a.bottom > b.bottom) sc.scrollTop += a.bottom - b.bottom + 6; }
+    }
+    const toast = msg => { toastEl.textContent = msg; toastEl.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 2200); };
+    const place2 = (x, y) => { const W = stage.clientWidth, Hh = stage.clientHeight, w = panel.offsetWidth, h = panel.offsetHeight;
+      let left = x + 12, top = y + 12; if (left + w > W - 8) left = x - 12 - w; if (top + h > Hh - 8) top = y - 12 - h;
+      panel.style.left = Math.max(8, Math.min(left, W - w - 8)) + 'px'; panel.style.top = Math.max(8, Math.min(top, Hh - h - 8)) + 'px'; };
+    const open = (x, y) => { st.open = true; reset(); render(false); place2(x, y); panel.classList.remove('closed', 'dragging'); input.focus({ preventScroll: true }); };
+    const close = () => { st.open = false; panel.classList.add('closed'); panel.classList.remove('dragging'); ql.classList.remove('on'); };
+    const addChip = e => { const ph = drop.querySelector('.ph'); if (ph) ph.remove(); const c = document.createElement('span'); c.className = 'chip'; c.innerHTML = `${icon(e)}${H(e.name)}`; drop.appendChild(c); };
+    const act = kind => { const e = cur(); if (!e || e.place) return;
+      if (kind === 'ql') { ql.querySelector('.box').innerHTML = `${thumb(e)}<div class="n">${H(e.name)}</div>`; ql.classList.toggle('on'); return; }
+      close(); toast(kind === 'paste' ? `「${e.name}」を前面のアプリに貼り付けた` : kind === 'open' ? `「${e.name}」をデフォルトのアプリで開いた` : `パスをコピーした: ${e.path.replace('~', '/Users/d0ne1s')}`);
+      if (kind === 'paste') addChip(e); };
+    const moveV = d => { if (searching()) { if (st.res.length) st.rs = Math.max(0, Math.min(st.res.length - 1, st.rs + d)); }
+      else { const c = st.cols[st.fc]; if (!c.entries.length) return; c.sel = Math.max(0, Math.min(c.entries.length - 1, c.sel + d)); sync(st.fc); } render(); };
+    const moveH = d => { if (d > 0) { const e = cur(), n = st.cols[st.fc + 1]; if (e && e.isDir && n && n.entries.length) { st.fc++; n.sel = 0; sync(st.fc); } }
+      else if (st.fc > 0) { st.cols[st.fc].sel = -1; st.cols.length = st.fc + 1; st.fc--; } render(); };
+
+    input.addEventListener('input', () => { const was = searching(); st.q = input.value; st.rs = 0; render(was === searching()); });
+    input.addEventListener('keydown', e => { if (e.isComposing) return; const k = e.key, done = () => { e.preventDefault(); e.stopPropagation(); };
+      if (ql.classList.contains('on') && (k === 'Escape' || (e.metaKey && k === 'y'))) { ql.classList.remove('on'); return done(); }
+      if (k === 'Escape') { close(); return done(); }
+      if (k === 'Enter') { act(e.metaKey ? 'open' : 'paste'); return done(); }
+      if (e.metaKey && e.shiftKey && k.toLowerCase() === 'c') { act('path'); return done(); }
+      if (e.metaKey && k === 'y') { act('ql'); return done(); }
+      if (k === 'ArrowDown' || (e.ctrlKey && k === 'n')) { moveV(1); return done(); }
+      if (k === 'ArrowUp' || (e.ctrlKey && k === 'p')) { moveV(-1); return done(); }
+      if (!searching() && k === 'ArrowRight') { moveH(1); return done(); }
+      if (!searching() && k === 'ArrowLeft') { moveH(-1); return done(); } });
+
+    let drag = null;
+    panel.addEventListener('pointerdown', e => { const el = e.target.closest('.item');
+      if (e.target !== input) { e.preventDefault(); input.focus({ preventScroll: true }); }
+      if (!el) return;
+      if (el.dataset.i != null) st.rs = +el.dataset.i; else { st.fc = +el.dataset.ci; st.cols[st.fc].sel = +el.dataset.j; sync(st.fc); }
+      render(); const it = cur(); if (it && !it.place) drag = { x: e.clientX, y: e.clientY, it, on: false, ghost: null }; });
+    const overDrop = e => { const r = drop.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+    document.addEventListener('pointermove', e => { if (!drag) return;
+      if (!drag.on) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return; drag.on = true; panel.classList.add('dragging');
+        const g = document.createElement('div'); g.className = 'ghost'; g.innerHTML = `${icon(drag.it)}<span>${H(drag.it.name)}</span>`; stage.appendChild(g); drag.ghost = g; }
+      const r = stage.getBoundingClientRect(); drag.ghost.style.left = (e.clientX - r.left) + 'px'; drag.ghost.style.top = (e.clientY - r.top) + 'px'; drop.classList.toggle('over', overDrop(e)); });
+    document.addEventListener('pointerup', e => { if (!drag) return; const d = drag; drag = null; if (!d.on) return; d.ghost.remove(); drop.classList.remove('over');
+      if (overDrop(e)) { addChip(d.it); close(); toast(`「${d.it.name}」を落とした。パネルは閉じた`); }
+      else { panel.classList.remove('dragging'); panel.classList.add('back'); setTimeout(() => panel.classList.remove('back'), 240); input.focus({ preventScroll: true }); toast('落とし損ねたので、パネルを戻した'); } });
+    stage.addEventListener('click', e => { if (e.target.closest('.panel')) return; if (ql.classList.contains('on')) { ql.classList.remove('on'); return; }
+      const r = stage.getBoundingClientRect(); if (st.open) close(); else open(e.clientX - r.left, e.clientY - r.top); });
+
+    reset(); render(false); place2(wide ? 20 : 200, 60);
+    return { st };
+  }
+  window.__fily = [...document.querySelectorAll('.card')].map(mount);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,468 @@
+import AppKit
+import SwiftUI
+
+enum PanelLayout {
+    static let size = CGSize(width: 720, height: 400)
+    static let radius: CGFloat = 14
+    static let searchHeight: CGFloat = 42
+    static let sidebarWidth: CGFloat = 148
+    static let rowHeight: CGFloat = 26
+    static let panePadding: CGFloat = 6
+    static let pathBarHeight: CGFloat = 22
+    static let footerHeight: CGFloat = 26
+    /// 場所の一覧の右に並べる列の数
+    static let paneCount = 3
+}
+
+/// 行の操作をコントローラへ渡す
+struct PanelActions {
+    let select: (_ column: Int, _ row: Int) -> Void
+    let selectResult: (_ row: Int) -> Void
+    let open: (FileEntry) -> Void
+    let drag: (FileEntry, NSEvent) -> Void
+}
+
+/// パネルの中身。左に場所の一覧、右に3つの列（docs/mocks/panel-columns.htmlの「D カラム + 場所」）
+struct PanelView: View {
+    @ObservedObject var model: PanelModel
+    let actions: PanelActions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                SearchField(text: $model.query, placeholder: "名前かパスで絞り込む")
+            }
+            .padding(.horizontal, 12)
+            .frame(height: PanelLayout.searchHeight)
+            Divider()
+            HStack(spacing: 0) {
+                sidebar
+                Divider()
+                if model.isSearching {
+                    searchResults
+                } else {
+                    let panes = model.browser.panes(count: PanelLayout.paneCount, skipPlaces: true)
+                    ForEach(Array(panes.enumerated()), id: \.offset) { i, pane in
+                        if i > 0 { Divider() }
+                        paneView(pane).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                }
+            }
+            Divider()
+            pathBar
+            Divider()
+            footer
+        }
+        .frame(width: PanelLayout.size.width, height: PanelLayout.size.height)
+    }
+
+    // MARK: - 場所
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("場所").font(.system(size: 11)).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).frame(height: 20)
+            if let places = model.browser.columns.first {
+                ForEach(Array(places.entries.enumerated()), id: \.element.id) { row, entry in
+                    EntryRow(entry: entry, state: rowState(column: 0, row: row), trailing: nil, showsChevron: false)
+                        .overlay(RowMouseArea(onDown: { actions.select(0, row) }, onDoubleClick: {}, onDrag: { _ in }))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(PanelLayout.panePadding)
+        .frame(width: PanelLayout.sidebarWidth)
+        .frame(maxHeight: .infinity)
+        .background(Color.primary.opacity(0.05))
+    }
+
+    // MARK: - 列
+
+    @ViewBuilder
+    private func paneView(_ pane: ColumnBrowser.Pane) -> some View {
+        switch pane {
+        case .column(let index):
+            columnView(index)
+        case .preview(let entry):
+            PreviewPane(entry: entry, store: model.thumbnails, now: model.now)
+        case .empty:
+            Color.clear
+        }
+    }
+
+    private func columnView(_ index: Int) -> some View {
+        let column = model.browser.columns[index]
+        let recents = index == 1 && model.showsRecents
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if column.entries.isEmpty {
+                        Text("空のフォルダ").font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
+                    }
+                    ForEach(Array(column.entries.enumerated()), id: \.element.id) { row, entry in
+                        EntryRow(entry: entry, state: rowState(column: index, row: row),
+                                 trailing: recents ? RelativeTime.short(since: RecentSort.date(added: entry.added, modified: entry.modified), now: model.now) : nil,
+                                 showsChevron: entry.isContainer)
+                            .overlay(RowMouseArea(onDown: { actions.select(index, row) },
+                                                  onDoubleClick: { actions.open(entry) },
+                                                  onDrag: { actions.drag(entry, $0) }))
+                            .id(entry.id)
+                    }
+                }
+                .padding(PanelLayout.panePadding)
+            }
+            .onChange(of: column.selected?.id) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+        }
+    }
+
+    // MARK: - 検索結果
+
+    /// 結果の列（幅は2列分）とプレビューの列
+    @ViewBuilder
+    private var searchResults: some View {
+        let width = PanelLayout.size.width - PanelLayout.sidebarWidth - 1
+        let previewWidth = ((width - CGFloat(PanelLayout.paneCount - 1)) / CGFloat(PanelLayout.paneCount)).rounded()
+        let tokens = FileIndex.tokens(model.query).map { String(decoding: $0, as: UTF8.self) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if model.results.isEmpty {
+                        Text(model.index.isBuilding ? "インデックスを作っています" : "当てはまるファイルがありません")
+                            .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
+                    }
+                    ForEach(Array(model.results.enumerated()), id: \.element.id) { row, entry in
+                        ResultRow(entry: entry, tokens: tokens, selected: row == model.resultSelection)
+                            .overlay(RowMouseArea(onDown: { actions.selectResult(row) },
+                                                  onDoubleClick: { actions.open(entry) },
+                                                  onDrag: { actions.drag(entry, $0) }))
+                            .id(entry.id)
+                    }
+                }
+                .padding(PanelLayout.panePadding)
+            }
+            .onChange(of: model.current?.id) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Divider()
+        Group {
+            if let e = model.current {
+                PreviewPane(entry: e, store: model.thumbnails, now: model.now)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(width: previewWidth)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func rowState(column: Int, row: Int) -> EntryRow.State {
+        guard model.browser.columns[column].selection == row else { return .plain }
+        return model.browser.focus == column ? .focused : .selected
+    }
+
+    // MARK: - パスと案内
+
+    private var pathBar: some View {
+        HStack(spacing: 4) {
+            if let e = model.current {
+                if e.isPlace {
+                    Text(e.name)
+                } else {
+                    let parts = HomePath.components(e.path, home: Env.home)
+                    ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                        if i > 0 { Text("›").opacity(0.6) }
+                        Text(part)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .frame(height: PanelLayout.pathBarHeight)
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if let notice = model.notice {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                Text(notice).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11))
+            .padding(.horizontal, 12)
+            .frame(height: PanelLayout.footerHeight)
+        } else {
+            hints
+        }
+    }
+
+    private var hints: some View {
+        HStack(spacing: 12) {
+            hint("↩", "貼る")
+            hint("⌘↩", "開く")
+            hint("⌘⇧C", "パス")
+            hint("⌘Y", "Quick Look")
+            hint("→", "入る")
+            hint("←", "戻る")
+            Spacer(minLength: 0)
+            Text(Env.versionLabel)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .frame(height: PanelLayout.footerHeight)
+    }
+
+    private func hint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 3) {
+            Text(key).foregroundStyle(.primary)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)))
+            Text(label)
+        }
+    }
+}
+
+/// 列の1行
+struct EntryRow: View {
+    enum State { case plain, selected, focused }
+
+    let entry: FileEntry
+    let state: State
+    let trailing: String?
+    let showsChevron: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            icon
+            Text(entry.name).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            if let trailing {
+                Text(trailing).font(.system(size: 11)).foregroundStyle(state == .focused ? Color.white.opacity(0.8) : Color.secondary)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(state == .focused ? Color.white.opacity(0.8) : Color.secondary)
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(state == .focused ? Color.white : Color.primary)
+        .padding(.horizontal, 8)
+        .frame(height: PanelLayout.rowHeight)
+        .background(RoundedRectangle(cornerRadius: 6).fill(background))
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if case .place(let symbol) = entry.kind {
+            Image(systemName: symbol).font(.system(size: 13))
+                .foregroundStyle(state == .focused ? Color.white : Color.accentColor)
+                .frame(width: 16, height: 16)
+        } else {
+            Image(nsImage: IconStore.icon(for: entry)).resizable().frame(width: 16, height: 16)
+        }
+    }
+
+    private var background: Color {
+        switch state {
+        case .plain: return .clear
+        case .selected: return Color.primary.opacity(0.12)
+        case .focused: return Color.accentColor
+        }
+    }
+}
+
+/// 検索結果の1行。名前と、その下に場所を出す。当たった部分に色を付ける
+struct ResultRow: View {
+    static let height: CGFloat = 40
+
+    let entry: FileEntry
+    let tokens: [String]
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(nsImage: IconStore.icon(for: entry)).resizable().frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Self.highlighted(entry.name, tokens: tokens)).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+                Text(Self.highlighted(HomePath.abbreviated((entry.path as NSString).deletingLastPathComponent, home: Env.home), tokens: tokens))
+                    .font(.system(size: 11)).lineLimit(1).truncationMode(.head)
+                    .foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(selected ? Color.white : Color.primary)
+        .padding(.horizontal, 8)
+        .frame(height: Self.height)
+        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor : Color.clear))
+    }
+
+    /// 語が当たった部分に色を付ける。表示する文字列をNFCにそろえてから、大文字小文字を無視して探す
+    static func highlighted(_ text: String, tokens: [String]) -> AttributedString {
+        let nfc = text.precomposedStringWithCanonicalMapping
+        var out = AttributedString(nfc)
+        for token in tokens where !token.isEmpty {
+            var from = nfc.startIndex
+            while let r = nfc.range(of: token, options: [.caseInsensitive], range: from..<nfc.endIndex) {
+                if let lo = AttributedString.Index(r.lowerBound, within: out), let hi = AttributedString.Index(r.upperBound, within: out) {
+                    out[lo..<hi].backgroundColor = Color.yellow.opacity(0.45)
+                }
+                from = r.upperBound
+            }
+        }
+        return out
+    }
+}
+
+/// 選んだファイルのプレビュー
+struct PreviewPane: View {
+    let entry: FileEntry
+    @ObservedObject var store: ThumbnailStore
+    let now: Date
+
+    private static let dateFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06))
+                if let image = store.image(for: entry) {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).padding(4)
+                } else {
+                    Image(nsImage: IconStore.icon(for: entry)).resizable().frame(width: 48, height: 48)
+                }
+            }
+            .aspectRatio(1.5, contentMode: .fit)
+            Text(entry.name).font(.system(size: 13)).lineLimit(3)
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 2) {
+                GridRow { Text("種類").foregroundStyle(.secondary); Text(kind) }
+                if let added {
+                    GridRow { Text("追加日").foregroundStyle(.secondary); Text(Self.dateFormat.string(from: added)) }
+                }
+                GridRow { Text("場所").foregroundStyle(.secondary); Text(HomePath.abbreviated((entry.path as NSString).deletingLastPathComponent, home: Env.home)).lineLimit(3) }
+            }
+            .font(.system(size: 11))
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+    }
+
+    /// 検索結果は追加した日時を持っていないので、出すときに読む
+    private var added: Date? {
+        entry.added ?? (try? URL(fileURLWithPath: entry.path).resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
+    }
+
+    private var kind: String {
+        let values = try? URL(fileURLWithPath: entry.path).resourceValues(forKeys: [.localizedTypeDescriptionKey])
+        return values?.localizedTypeDescription ?? "書類"
+    }
+}
+
+/// 行のクリック・ダブルクリック・ドラッグの開始を受けるAppKitのビュー。
+/// SwiftUIの`onDrag`は、落ちたかどうかを受け取れないので使わない
+struct RowMouseArea: NSViewRepresentable {
+    let onDown: () -> Void
+    let onDoubleClick: () -> Void
+    let onDrag: (NSEvent) -> Void
+
+    func makeNSView(context: Context) -> MouseView {
+        let v = MouseView()
+        update(v)
+        return v
+    }
+
+    func updateNSView(_ nsView: MouseView, context: Context) { update(nsView) }
+
+    private func update(_ v: MouseView) {
+        v.onDown = onDown
+        v.onDoubleClick = onDoubleClick
+        v.onDrag = onDrag
+    }
+
+    final class MouseView: NSView {
+        var onDown: (() -> Void)?
+        var onDoubleClick: (() -> Void)?
+        var onDrag: ((NSEvent) -> Void)?
+        private var downPoint: NSPoint?
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                downPoint = nil
+                onDoubleClick?()
+                return
+            }
+            downPoint = event.locationInWindow
+            onDown?()
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start = downPoint else { return }
+            let p = event.locationInWindow
+            guard hypot(p.x - start.x, p.y - start.y) > 3 else { return }
+            downPoint = nil
+            onDrag?(event)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            downPoint = nil
+        }
+    }
+}
+
+/// 検索欄。キー入力のフォーカスは、いつもここに置く
+struct SearchField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+
+    final class Field: NSTextField {
+        static weak var current: Field?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> Field {
+        let f = Field()
+        f.isBordered = false
+        f.drawsBackground = false
+        f.focusRingType = .none
+        f.font = .systemFont(ofSize: 15)
+        f.placeholderString = placeholder
+        f.delegate = context.coordinator
+        f.cell?.usesSingleLineMode = true
+        f.cell?.isScrollable = true
+        Field.current = f
+        return f
+    }
+
+    func updateNSView(_ nsView: Field, context: Context) {
+        context.coordinator.parent = self
+        // 変換中に書き戻すと、未確定の文字が消える
+        let composing = (nsView.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
+        if !composing, nsView.stringValue != text { nsView.stringValue = text }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: SearchField
+        init(_ parent: SearchField) { self.parent = parent }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let f = obj.object as? NSTextField else { return }
+            parent.text = f.stringValue
+        }
+    }
+}

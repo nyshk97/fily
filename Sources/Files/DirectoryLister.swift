@@ -1,0 +1,75 @@
+import Foundation
+
+/// フォルダの中身を読む
+enum DirectoryLister {
+    private static let keys: Set<URLResourceKey> = [
+        .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .addedToDirectoryDateKey, .contentModificationDateKey,
+    ]
+
+    /// 1件分。`url`は実際に読む場所、`path`は一覧に出すパス（リンクをたどってきたときは、リンクの側のパス）。
+    /// シンボリックリンクは、リンク先がフォルダならフォルダとして扱う。リンク先がないものはnil。
+    /// パッケージ（`.app`など）は1つのファイルとして扱う
+    static func entry(for url: URL, path: String) -> FileEntry? {
+        guard let v = try? url.resourceValues(forKeys: keys) else { return nil }
+        var isDirectory = v.isDirectory ?? false
+        var isPackage = v.isPackage ?? false
+        if v.isSymbolicLink == true {
+            // `fileExists`はリンクをたどるので、リンク先がなければfalseになる
+            guard FileManager.default.fileExists(atPath: url.path),
+                  let t = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) else { return nil }
+            isDirectory = t.isDirectory ?? false
+            isPackage = t.isPackage ?? false
+        }
+        return FileEntry(path: path, name: url.lastPathComponent, kind: isDirectory && !isPackage ? .folder : .file,
+                         added: v.addedToDirectoryDate, modified: v.contentModificationDate)
+    }
+
+    /// 直下の一覧（並べ替えない）。隠しファイルは入れない。
+    /// `dir`がシンボリックリンクのときは、リンク先を読んで、パスは`dir`の下のものとして返す
+    static func entries(in dir: String) -> [FileEntry] {
+        let real = URL(fileURLWithPath: dir, isDirectory: true).resolvingSymlinksInPath()
+        let urls = (try? FileManager.default.contentsOfDirectory(at: real, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+        return urls.compactMap { entry(for: $0, path: (dir as NSString).appendingPathComponent($0.lastPathComponent)) }
+    }
+
+    /// 列に出す一覧。Finderと同じ名前順で、フォルダとファイルを分けない
+    static func list(_ dir: String) -> [FileEntry] {
+        entries(in: dir).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
+
+/// 場所の一覧と「最近」
+enum Places {
+    static let recentPath = "place:recent"
+
+    private static func dir(_ relative: String) -> String { (Env.home as NSString).appendingPathComponent(relative) }
+
+    /// 「最近」の対象のフォルダ
+    static var recentDirs: [String] { [dir("Downloads"), dir("Desktop"), dir("Library/Caches/capit")] }
+
+    /// 場所の一覧。フォルダがないもの（Capitを入れていないMacのキャッシュなど）は出さない
+    static func all() -> [FileEntry] {
+        var out = [FileEntry(path: recentPath, name: "最近", kind: .place("clock"))]
+        let candidates: [(String, String, String)] = [
+            ("ダウンロード", "arrow.down.circle", dir("Downloads")),
+            ("デスクトップ", "menubar.dock.rectangle", dir("Desktop")),
+            ("Capit", "camera", dir("Library/Caches/capit")),
+            (Env.homeName, "house", Env.home),
+            ("Dropbox", "shippingbox", dir("Dropbox")),
+        ]
+        var isDir: ObjCBool = false
+        for (name, symbol, path) in candidates where FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue {
+            out.append(FileEntry(path: path, name: name, kind: .place(symbol)))
+        }
+        return out
+    }
+
+    /// 列に出す中身
+    static func load(_ entry: FileEntry) -> [FileEntry] {
+        entry.path == recentPath ? recents() : DirectoryLister.list(entry.path)
+    }
+
+    static func recents() -> [FileEntry] {
+        RecentSort.sorted(recentDirs.flatMap(DirectoryLister.entries(in:)))
+    }
+}
