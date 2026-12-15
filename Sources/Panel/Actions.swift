@@ -110,9 +110,10 @@ enum Toast {
 
 /// 権限の確認
 enum Permissions {
-    /// フルディスクアクセスがあるか。許可がないと開けないファイルを開いてみる（許可のダイアログは出ない）
+    /// フルディスクアクセスがあるか。許可がないと開けないファイルを開いてみる（許可のダイアログは出ない）。
+    /// ホームの下の`com.apple.TCC`はないMacがあるので、システムの側のファイルで確認する
     static var hasFullDiskAccess: Bool {
-        let probe = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Application Support/com.apple.TCC/TCC.db"
+        let probe = "/Library/Application Support/com.apple.TCC/TCC.db"
         let fd = Darwin.open(probe, O_RDONLY)
         guard fd >= 0 else { return false }
         Darwin.close(fd)

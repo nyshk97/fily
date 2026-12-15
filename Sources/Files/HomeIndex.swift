@@ -85,25 +85,35 @@ final class HomeIndex {
         guard let en = FileManager.default.enumerator(at: base, includingPropertiesForKeys: Self.keys,
                                                       options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }) else { return }
         let drop = real.count + 1
-        for case let url as URL in en {
-            let path = url.path
-            guard path.count > drop else { continue }
-            let relative = String(path.dropFirst(drop))
-            let rel = prefix.isEmpty ? relative : prefix + "/" + relative
-            guard let v = try? url.resourceValues(forKeys: Set(Self.keys)) else { continue }
-            let isLink = v.isSymbolicLink == true
-            // ホームの直下のリンクは、歩く場所として別に入れている
-            if isLink, prefix.isEmpty, !relative.contains("/") { continue }
-            var isDir = (v.isDirectory ?? false) && !(v.isPackage ?? false)
-            if isLink {
-                var d: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: path, isDirectory: &d) else { continue } // リンク先がない
-                isDir = d.boolValue
-            } else if isDir, !IndexRules.shouldDescend(rel) {
-                en.skipDescendants()
+        // 1件ごとにURLと属性の一時オブジェクトができる。まとめて解放しないと、歩き終わるまでメモリに残る
+        var done = false
+        while !done {
+            autoreleasepool {
+                for _ in 0..<512 {
+                    guard let url = en.nextObject() as? URL else {
+                        done = true
+                        return
+                    }
+                    let path = url.path
+                    guard path.count > drop else { continue }
+                    let relative = String(path.dropFirst(drop))
+                    let rel = prefix.isEmpty ? relative : prefix + "/" + relative
+                    guard let v = try? url.resourceValues(forKeys: Set(Self.keys)) else { continue }
+                    let isLink = v.isSymbolicLink == true
+                    // ホームの直下のリンクは、歩く場所として別に入れている
+                    if isLink, prefix.isEmpty, !relative.contains("/") { continue }
+                    var isDir = (v.isDirectory ?? false) && !(v.isPackage ?? false)
+                    if isLink {
+                        var d: ObjCBool = false
+                        guard FileManager.default.fileExists(atPath: path, isDirectory: &d) else { continue } // リンク先がない
+                        isDir = d.boolValue
+                    } else if isDir, !IndexRules.shouldDescend(rel) {
+                        en.skipDescendants()
+                    }
+                    guard IndexRules.isIncluded(rel) else { continue }
+                    batch.append(FileIndex.Item(path: rel, isDirectory: isDir, modified: (v.contentModificationDate ?? .distantPast).timeIntervalSince1970))
+                }
             }
-            guard IndexRules.isIncluded(rel) else { continue }
-            batch.append(FileIndex.Item(path: rel, isDirectory: isDir, modified: (v.contentModificationDate ?? .distantPast).timeIntervalSince1970))
             if batch.count >= 2048 {
                 index.add(batch)
                 batch.removeAll(keepingCapacity: true)
