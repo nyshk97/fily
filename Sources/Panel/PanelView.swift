@@ -404,7 +404,7 @@ struct EntryRow: View {
                 .foregroundStyle(state == .focused ? Color.white : Color.accentColor)
                 .frame(width: 16, height: 16)
         } else {
-            Image(nsImage: IconStore.icon(for: entry)).resizable().frame(width: 16, height: 16)
+            KindIcon(entry: entry, onAccent: state == .focused)
         }
     }
 
@@ -427,7 +427,7 @@ struct ResultRow: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(nsImage: IconStore.icon(for: entry)).resizable().frame(width: 16, height: 16)
+            KindIcon(entry: entry, onAccent: selected)
             VStack(alignment: .leading, spacing: 1) {
                 Text(Self.highlighted(entry.name, tokens: tokens)).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
                 Text(Self.highlighted(HomePath.abbreviated((entry.path as NSString).deletingLastPathComponent, home: Env.home), tokens: tokens))
@@ -478,7 +478,7 @@ struct PreviewPane: View {
                 if let image = store.image(for: entry) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).padding(4)
                 } else {
-                    Image(nsImage: IconStore.icon(for: entry)).resizable().frame(width: 48, height: 48)
+                    KindIcon(entry: entry, side: 48)
                 }
             }
             .aspectRatio(1.5, contentMode: .fit)

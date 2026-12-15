@@ -4,7 +4,7 @@
 Finderの代わりに、よく使う操作だけを持つ。Finderは消さないので、頻度の低い操作はFinderに残す。
 
 兄弟アプリの`~/mycast`・`~/capit`と同じ型で作っている。Swift + AppKit（パネルの中身はSwiftUI）+ XcodeGen。`project.yml`が正で、`.xcodeproj`は生成物。
-計画と決定の経緯は`docs/plans/`、見た目は`DESIGN.md`と`docs/mocks/`（パネルは`panel-columns.html`、検索の範囲は`search-scope.html`の「A」、上のツールバーは`toolbar.html`）、動作確認は`VERIFY.md`。
+計画と決定の経緯は`docs/plans/`、見た目は`DESIGN.md`と`docs/mocks/`（パネルは`panel-columns.html`、検索の範囲は`search-scope.html`の「A」、上のツールバーは`toolbar.html`、行のアイコンは`file-icons.html`の「B」）、動作確認は`VERIFY.md`。
 
 - 表示名は`Fily`、リポジトリは`nyshk97/fily`（PUBLIC）、caskは`nyshk97/tap/fily`
 - 2026-12-15にv0.1.0をリリースした。残っているのは、MacBookでの動作確認とホットキーの決定（`docs/plans/2026-12-15-1301-Fily初期実装.md`の「動作確認」）

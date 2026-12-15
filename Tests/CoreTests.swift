@@ -446,3 +446,39 @@ final class MiddleTruncatedTests: XCTestCase {
         XCTAssertEqual("👨‍👩‍👧🏳️‍🌈abc".middleTruncated(max: 4), "👨‍👩‍👧…c")
     }
 }
+
+final class FileKindTests: XCTestCase {
+    private func file(_ name: String) -> FileEntry { FileEntry(path: "/x/" + name, name: name, kind: .file) }
+
+    func testTable() {
+        XCTAssertEqual(FileKind.of(file("見積.pdf")), .pdf)
+        XCTAssertEqual(FileKind.of(file("Shot.PNG")), .image) // 大文字の拡張子
+        XCTAssertEqual(FileKind.of(file("100-kb.xlsx")), .sheet)
+        XCTAssertEqual(FileKind.of(file("0-0-bounce.wav")), .audio)
+        XCTAssertEqual(FileKind.of(file("capture.mov")), .video)
+        XCTAssertEqual(FileKind.of(file("release.zip")), .archive)
+        XCTAssertEqual(FileKind.of(file("Fily-0.3.2.dmg")), .disk)
+        XCTAssertEqual(FileKind.of(file("118.27.23.1-nginx.conf")), .config)
+        XCTAssertEqual(FileKind.of(file("package.json")), .code)
+        XCTAssertEqual(FileKind.of(file("README.md")), .text)
+        XCTAssertEqual(FileKind.of(file("review.key")), .slide)
+        XCTAssertEqual(FileKind.of(file("notes.docx")), .doc)
+    }
+
+    func testFolderAppAndNoExtension() {
+        XCTAssertEqual(FileKind.of(FileEntry(path: "/x/Nemo Agent", name: "Nemo Agent", kind: .folder)), .folder)
+        XCTAssertEqual(FileKind.of(FileEntry(path: "/x/recent", name: "最近", kind: .place("clock"))), .folder)
+        XCTAssertEqual(FileKind.of(file("Station.app")), .app)
+        XCTAssertEqual(FileKind.of(file("Makefile")), .other)
+        XCTAssertEqual(FileKind.of(file("data.zzzunknown")), .other)
+        // フォルダとアプリはシステムのアイコンなので、記号を持たない。ほかは全部持つ
+        XCTAssertNil(FileKind.folder.symbol)
+        XCTAssertNil(FileKind.app.symbol)
+        XCTAssertTrue(FileKind.allCases.filter { $0 != .folder && $0 != .app }.allSatisfy { $0.symbol != nil })
+    }
+
+    func testFallsBackToSystemType() {
+        // 表にない拡張子は、UTTypeの種類で決める（jp2はシステムが持つJPEG 2000の型）
+        XCTAssertEqual(FileKind.of(ext: "jp2"), .image)
+    }
+}
