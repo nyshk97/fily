@@ -1,4 +1,8 @@
 import AppKit
+import ServiceManagement
+#if !DEBUG
+import Sparkle
+#endif
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: PanelController!
@@ -6,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBar: MenuBarController!
     /// 登録に失敗したホットキーの表示名（メニューバーに出す）
     private(set) var failedHotKeys: [String] = []
+
+    #if !DEBUG
+    private var updaterController: SPUStandardUpdaterController?
+    #endif
 
     /// dev版の検証フック（`--open`等）を、動いているインスタンスへ渡す通知の名前
     static let commandNotification = Notification.Name((Bundle.main.bundleIdentifier ?? "fily") + ".command")
@@ -21,6 +29,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel = PanelController(model: PanelModel(index: index))
         registerHotKeys()
         menuBar = MenuBarController(app: self)
+
+        #if !DEBUG
+        startUpdater()
+        registerLoginItem()
+        #endif
 
         #if DEBUG
         DistributedNotificationCenter.default().addObserver(
@@ -72,6 +85,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openPanel() {
         panel.open(anchor: NSEvent.mouseLocation)
     }
+
+    #if !DEBUG
+    var canCheckForUpdates: Bool { updaterController != nil }
+
+    func checkForUpdates() {
+        updaterController?.checkForUpdates(nil)
+    }
+
+    /// SUPublicEDKeyを入れていないままSparkleを起動すると、起動時にエラーのダイアログが出るので、そのときは起動しない
+    private func startUpdater() {
+        let key = Bundle.main.infoDictionary?["SUPublicEDKey"] as? String ?? ""
+        guard !key.isEmpty, !key.hasPrefix("__") else {
+            Log.write("update.disabled reason=no_public_key")
+            return
+        }
+        updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        Log.write("update.started")
+    }
+
+    /// 常用版は、最初の起動でログイン項目に登録する
+    private func registerLoginItem() {
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            break
+        case .requiresApproval:
+            Log.write("login_item.requires_approval")
+        default:
+            do {
+                try SMAppService.mainApp.register()
+                Log.write("login_item.registered")
+            } catch {
+                Log.write("login_item.register_failed \(error)")
+            }
+        }
+    }
+    #endif
 
     func showAbout() {
         NSApp.activate(ignoringOtherApps: true)

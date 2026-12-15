@@ -57,6 +57,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let about = NSMenuItem(title: "Filyについて", action: #selector(showAbout(_:)), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
+        #if !DEBUG
+        let update = NSMenuItem(title: "アップデートを確認…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
+        update.target = self
+        update.isEnabled = app.canCheckForUpdates
+        menu.addItem(update)
+        #endif
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: "終了", action: #selector(quit(_:)), keyEquivalent: "q")
@@ -68,5 +74,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openFullDiskAccess(_ sender: Any?) { Permissions.openFullDiskAccessSettings() }
     @objc private func openAccessibility(_ sender: Any?) { Permissions.openAccessibilitySettings() }
     @objc private func showAbout(_ sender: Any?) { app.showAbout() }
+    #if !DEBUG
+    @objc private func checkForUpdates(_ sender: Any?) { app.checkForUpdates() }
+    #endif
     @objc private func quit(_ sender: Any?) { NSApp.terminate(nil) }
 }

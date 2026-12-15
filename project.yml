@@ -2,11 +2,15 @@ name: Fily
 options:
   deploymentTarget:
     macOS: "26.0"
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
 settings:
   base:
     SWIFT_VERSION: "5.0"
     ARCHS: arm64
-    MARKETING_VERSION: 0.1.0
+    MARKETING_VERSION: 0.0.0
     CURRENT_PROJECT_VERSION: "$(MARKETING_VERSION)"
 targets:
   Fily:
@@ -15,6 +19,7 @@ targets:
     sources:
       - Sources
     dependencies:
+      - package: Sparkle
       - sdk: Carbon.framework
       - sdk: QuickLookThumbnailing.framework
       - sdk: Quartz.framework
@@ -42,6 +47,8 @@ targets:
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: io.github.nyshk97.fily
           PRODUCT_NAME: Fily
+          # feedはReleaseだけ。dev版に入れると、更新のチェックで常用版のビルドに置き換わる
+          FILY_SU_FEED_URL: https://github.com/nyshk97/fily/releases/latest/download/appcast.xml
           ENABLE_HARDENED_RUNTIME: YES
           OTHER_CODE_SIGN_FLAGS: --timestamp
           # 素のxcodebuild buildがget-task-allowを入れて、notarizeがInvalidになるのを防ぐ
@@ -58,6 +65,12 @@ targets:
         LSUIElement: true
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: ""
+        # Sparkle。アップデータの起動は#if !DEBUGで止め、feedのURLもReleaseの構成にだけ入れる
+        # （DebugではFILY_SU_FEED_URLが未定義で、空文字になる）
+        SUFeedURL: $(FILY_SU_FEED_URL)
+        SUEnableAutomaticChecks: true
+        # keychainのSparkleの鍵（account "fily"）と対。generate_keys --account filyの出力を書く
+        SUPublicEDKey: __SET_AT_FIRST_RELEASE__
   FilyTests:
     type: bundle.unit-test
     platform: macOS

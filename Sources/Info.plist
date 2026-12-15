@@ -33,5 +33,11 @@
 	<string></string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>$(FILY_SU_FEED_URL)</string>
+	<key>SUPublicEDKey</key>
+	<string>__SET_AT_FIRST_RELEASE__</string>
 </dict>
 </plist>
