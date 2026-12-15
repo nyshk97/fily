@@ -44,6 +44,8 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
 
 ### ✨ Added
 - ホットキー（⌥Space）で、カーソルの横にパネルを表示
