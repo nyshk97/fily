@@ -44,6 +44,8 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-15
+
 ### 📝 Changed
 - 「最近」以外の場所とフォルダの列も、新しい順（追加した日時と変更した日時の新しいほう）に並べるように変更。今までは名前の順
 
