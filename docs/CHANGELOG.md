@@ -44,6 +44,8 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### ✨ Added
 - 上のツールバーか、左の場所の一覧の上の余白を掴んで、パネルを動かす操作を追加。次に開くときは、またカーソルの横に出る
 
