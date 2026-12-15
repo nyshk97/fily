@@ -1,13 +1,16 @@
 import Foundation
 
-/// 検索の範囲（純粋な値）。⌘Fで検索欄を出すと、今いる場所が範囲になる。もう一度⌘Fを押すとホーム全体に広がる。
+/// 検索の範囲（純粋な値）。⌘Fで検索欄を出すと、今いる場所が範囲になる。もう一度⌘Fを押すたびに、1段ずつ広がる
+/// （フォルダの直下 → フォルダより下 → ホーム全体）。
 /// 画面では、ホームは場所の一覧と同じ名前（ユーザー名）で出す（`PanelModel.name(of:)`）
 enum SearchScope: Equatable {
     case home
     /// 「最近」の一覧の中
     case recent
-    /// フォルダの中（下の階層も含む）。`symbol`は、場所の一覧から選んだときのアイコン。フォルダならnil
+    /// フォルダの直下（列をその場で絞り込む）。`symbol`は、場所の一覧から選んだときのアイコン。フォルダならnil
     case folder(path: String, name: String, symbol: String?)
+    /// フォルダより下の階層すべて（インデックスで探す）
+    case subtree(path: String, name: String, symbol: String?)
 
     /// 範囲の帯のタブに出す名前。ホームだけは、画面ではユーザー名に置き換える
     var label: String {
@@ -15,7 +18,46 @@ enum SearchScope: Equatable {
         case .home: return "ホーム"
         case .recent: return "最近"
         case .folder(_, let name, _): return name
+        case .subtree(_, let name, _): return name + Self.subtreeSuffix
         }
+    }
+
+    /// 「フォルダより下」のタブの名前の末尾（`請求書/**`）
+    static let subtreeSuffix = "/**"
+
+    /// タブに出す名前。長い名前は中央を省略する。「フォルダより下」は、フォルダの名前だけを省略して、末尾の`/**`は残す。
+    /// `name`は、ホームのときに出す名前（ユーザー名）も含めて、呼ぶ側が決めた範囲の名前
+    func tabTitle(_ name: String, limit: Int) -> String {
+        if case .subtree(_, let folder, _) = self { return folder.middleTruncated(max: limit) + Self.subtreeSuffix }
+        return name.middleTruncated(max: limit)
+    }
+
+    /// 列をその場で絞り込む範囲か（「最近」とフォルダの直下）。そうでなければ、インデックスで探した結果の一覧を出す
+    var filtersInPlace: Bool {
+        switch self {
+        case .recent, .folder: return true
+        case .home, .subtree: return false
+        }
+    }
+
+    /// タブに出す名前の長さの上限（超えたら中央を省略する）。フォルダの名前が2つ並ぶときは短くする
+    static func nameLimit(tabs: Int) -> Int { tabs >= 3 ? 12 : 24 }
+
+    /// 範囲の帯のタブ。左から、始めた場所、（フォルダなら）そのフォルダより下、ホーム。
+    /// `hasNested`は、始めたフォルダの下に、孫より下のものがインデックスにあるか。なければ、直下と変わらないので出さない
+    static func tabs(local: SearchScope, hasNested: Bool) -> [SearchScope] {
+        switch local {
+        case .home, .subtree: return [.home]
+        case .recent: return [.recent, .home]
+        case .folder(let path, let name, let symbol):
+            return hasNested ? [local, .subtree(path: path, name: name, symbol: symbol), .home] : [local, .home]
+        }
+    }
+
+    /// ⌘Fで切り替える先。タブの並びの次で、最後の次は先頭に戻る。タブが1つならnil
+    static func next(after scope: SearchScope, in tabs: [SearchScope]) -> SearchScope? {
+        guard tabs.count > 1, let i = tabs.firstIndex(of: scope) else { return nil }
+        return tabs[(i + 1) % tabs.count]
     }
 
     /// 範囲の帯のタブに出すアイコン（SF Symbols）
@@ -24,6 +66,7 @@ enum SearchScope: Equatable {
         case .home: return "house"
         case .recent: return "clock"
         case .folder(_, _, let symbol): return symbol ?? "folder.fill"
+        case .subtree: return "list.bullet.indent"
         }
     }
 

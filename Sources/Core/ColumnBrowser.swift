@@ -31,19 +31,36 @@ struct ColumnBrowser {
     /// キー操作の対象の列
     private(set) var focus = 0
     private(set) var filter: Filter?
+    /// 中身がフォルダの中身ではなく一覧になっている場所（「最近」）のパス。この場所の一覧の中では、フォルダを選んでも今いる場所を移さない
+    private let listPlace: String?
+
+    init(listPlace: String? = nil) {
+        self.listPlace = listPlace
+    }
 
     /// 選んでいるもの（フォーカスのある列の選択）
     var current: FileEntry? { columns.indices.contains(focus) ? columns[focus].selected : nil }
 
-    /// 今いる場所。キー操作の対象の列に中身を出しているもの。場所の一覧にいるときは、選んでいる場所
+    /// 選んでいるものがフォルダか場所で、その中身を右の列に出していれば、それ。
+    /// 「最近」の一覧の中では、フォルダを選んでいてもnil（開いてすぐの検索が、選ばれた先頭のフォルダではなく「最近」を絞り込むように）
+    private var selectedFolder: FileEntry? {
+        guard columns.indices.contains(focus), columns.indices.contains(focus + 1),
+              let e = columns[focus].selected, e.isContainer else { return nil }
+        if focus == 1, let listPlace, columns[0].selected?.path == listPlace { return nil }
+        return e
+    }
+
+    /// 今いる場所。Finderのカラム表示と同じで、選んでいるものがフォルダ（場所）ならそのフォルダ、
+    /// ファイルなら、そのファイルがある列のフォルダ。ツールバーの名前と、⌘Fで検索したときの範囲になる
     var location: FileEntry? {
         guard columns.indices.contains(focus) else { return nil }
+        if let e = selectedFolder { return e }
         return focus == 0 ? columns[0].selected : columns[focus - 1].selected
     }
 
-    /// 今いる場所の中身を出している列。場所の一覧にいるときは、選んでいる場所の中身の列
+    /// 今いる場所の中身を出している列。フォルダを選んでいるときは、その右の列
     var locationColumn: Int? {
-        let c = max(focus, 1)
+        let c = selectedFolder != nil ? focus + 1 : max(focus, 1)
         return columns.indices.contains(c) ? c : nil
     }
 
@@ -129,7 +146,8 @@ struct ColumnBrowser {
         if columns[column].selected?.path != kept || kept == nil { sync(column, loader: loader) }
     }
 
-    /// 絞り込みをやめて、列を元の中身に戻す。選んでいたものは選んだまま。当たるものがなかったときは、絞り込む前の選択に戻す
+    /// 絞り込みをやめて、列を元の中身に戻す。選んでいたものは選んだまま。当たるものがなかったときは、絞り込む前の選択に戻す。
+    /// 絞り込む前も何も選んでいなかったら、フォーカスを左の列に戻す
     mutating func clearFilter(loader: (FileEntry) -> [FileEntry]) {
         guard let f = filter else { return }
         filter = nil
@@ -139,6 +157,8 @@ struct ColumnBrowser {
         columns[c].entries = f.all
         columns[c].selection = (selected ?? f.originalSelection).flatMap { p in f.all.firstIndex { $0.path == p } }
         if selected == nil { sync(c, loader: loader) }
+        // 何も選んでいない列（フォルダを選んだだけで絞り込み、当たるものがなかった）にフォーカスを残さず、元の列に戻す
+        if columns[c].selection == nil, focus == c, c > 0 { focus = c - 1 }
     }
 
     /// 中身を読み直す（開き直したとき・ファイルが増減したとき）。選択は、同じパスがあれば保つ。絞り込んでいる列は、読み直した中身を絞り直す

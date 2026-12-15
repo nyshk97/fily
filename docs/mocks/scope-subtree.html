@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fily 検索の範囲の説明</title>
+<style>
+:root {
+  --page: #f3f2ee; --ink: #1d1d1f; --dim: #6b6b70; --card: #ffffff; --line: #dcdad3; --stage: #dfe4ea;
+  --panel: #ececec; --side: rgba(0,0,0,.05); --pink: #1d1d1f; --pdim: #6e6e73; --pline: rgba(0,0,0,.12); --pborder: rgba(0,0,0,.15);
+  --sel: rgba(0,0,0,.12); --key: rgba(0,0,0,.08); --mark: rgba(255,204,0,.5); --accent: #0a64e0; --folder: #3f9bf0; --thumb: rgba(0,0,0,.06);
+  --ok: #1a8f4c; --warn: #b26a00; --ng: #d6352b; --ngbg: rgba(214,53,43,.1); --range: rgba(10,100,224,.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #161618; --ink: #f2f2f4; --dim: #9a9aa1; --card: #1f1f22; --line: #34343a; --stage: #2a2e35;
+    --panel: #232325; --side: rgba(255,255,255,.04); --pink: #f2f2f4; --pdim: #a0a0a8; --pline: rgba(255,255,255,.12); --pborder: rgba(255,255,255,.15);
+    --sel: rgba(255,255,255,.12); --key: rgba(255,255,255,.1); --mark: rgba(255,204,0,.38); --accent: #2f84f5; --folder: #58b0f8; --thumb: rgba(255,255,255,.06);
+    --ok: #3fc97a; --warn: #f0a33a; --ng: #ff6a5f; --ngbg: rgba(255,106,95,.14); --range: rgba(47,132,245,.2);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 24px 16px 48px; background: var(--page); color: var(--ink); font: 14px/1.6 -apple-system, "Hiragino Sans", sans-serif; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+.lead { color: var(--dim); margin: 0 0 14px; max-width: 1020px; }
+kbd, code { font: 12px -apple-system, sans-serif; background: var(--key); border-radius: 4px; padding: 1px 5px; color: var(--ink); }
+.scenes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.scenes button { font: 13px -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
+.scenes button.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); font-weight: 600; }
+.badge { font-size: 11px; font-weight: 600; border-radius: 5px; padding: 0 6px; color: #fff; white-space: nowrap; }
+.badge.idea { background: var(--accent); } .badge.ok { background: var(--ok); } .badge.warn { background: var(--warn); } .badge.ng { background: var(--ng); }
+.step { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; max-width: 1020px; display: flex; gap: 14px; align-items: center; }
+.step .no { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); white-space: nowrap; }
+.step .cap { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; }
+.step .nav { flex: none; display: flex; gap: 6px; }
+.step .nav button { font: 13px -apple-system, "Hiragino Sans", sans-serif; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 7px; padding: 5px 12px; cursor: pointer; white-space: nowrap; }
+.step .nav button.next { background: var(--accent); border-color: var(--accent); color: #fff; }
+.step .nav button:disabled { opacity: .35; cursor: default; }
+.wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.treecard { flex: none; width: 336px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.treecard .head { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
+.treecard .scope { font-weight: 700; margin-bottom: 8px; }
+.tr { height: 23px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; border-left: 3px solid transparent; padding-right: 4px; border-radius: 0 5px 5px 0; }
+.tr .tn { overflow: hidden; text-overflow: ellipsis; }
+.tr.would { border-left: 3px dotted var(--accent); }
+.tr.range { border-left: 3px solid var(--accent); background: var(--range); }
+.tr.hit .tn { background: var(--mark); border-radius: 3px; padding: 0 3px; font-weight: 600; }
+.tr.miss { background: var(--ngbg); border-left: 3px solid var(--ng); }
+.tr.miss .tn { color: var(--ng); font-weight: 600; }
+.tr .tag { margin-left: auto; flex: none; font-size: 10.5px; font-weight: 600; border-radius: 4px; padding: 0 5px; line-height: 16px; }
+.tr .tag.loc { background: var(--accent); color: #fff; }
+.tr .tag.h { background: var(--ok); color: #fff; }
+.tr .tag.m { background: var(--ng); color: #fff; }
+.legend { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--dim); display: grid; gap: 3px; }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend i { flex: none; width: 14px; height: 12px; display: inline-block; }
+.legend .l1 { border-left: 3px dotted var(--accent); }
+.legend .l2 { border-left: 3px solid var(--accent); background: var(--range); }
+.legend .l3 { background: var(--mark); border-radius: 3px; }
+.legend .l4 { background: var(--ngbg); border-left: 3px solid var(--ng); }
+.stagecol { flex: none; max-width: 100%; }
+.stage { background: var(--stage); border-radius: 12px; padding: 18px; overflow-x: auto; }
+.free { color: var(--dim); font-size: 12.5px; margin: 8px 2px 0; max-width: 756px; }
+table.sum { border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+table.sum th, table.sum td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; background: var(--card); }
+table.sum th { font-weight: 600; color: var(--dim); font-size: 12px; }
+table.sum tr.ngrow td { background: var(--ngbg); }
+
+/* パネル（DESIGN.mdの数字） */
+.panel { width: 720px; height: 400px; flex: none; display: flex; background: var(--panel); color: var(--pink); border: 1px solid var(--pborder);
+  border-radius: 14px; overflow: hidden; box-shadow: 0 14px 40px rgba(0,0,0,.25); font-size: 13px; line-height: 1.3; user-select: none; cursor: default; }
+.right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--pline); }
+.side { flex: 0 0 148px; background: var(--side); border-right: 1px solid var(--pline); padding: 24px 6px 6px; display: flex; flex-direction: column; }
+.side .label { font-size: 11px; color: var(--pdim); height: 20px; display: flex; align-items: center; padding: 0 8px; }
+.pane { flex: 1 1 0; min-width: 0; border-right: 1px solid var(--pline); overflow-y: auto; padding: 6px; position: relative; }
+.pane:last-child { border-right: 0; }
+.row { height: 26px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+.row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row .chev { color: var(--pdim); font-size: 11px; flex: none; }
+.row.selected { background: var(--sel); }
+.row.focused { background: var(--accent); color: #fff; }
+.row.focused .chev { color: rgba(255,255,255,.85); }
+.ic { display: flex; flex: none; color: var(--pdim); }
+.ic.f { color: var(--folder); }
+.ic.p { color: var(--accent); }
+.row.focused .ic, .rrow.on .ic { color: #fff; }
+.empty { color: var(--pdim); font-size: 12px; text-align: center; padding: 20px 8px 0; line-height: 1.7; white-space: normal; }
+.results { flex: 2 1 0; min-width: 0; border-right: 1px solid var(--pline); display: flex; flex-direction: column; position: relative; }
+.results .list { flex: 1; overflow-y: auto; padding: 6px; }
+.rrow { height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border-radius: 6px; }
+.rrow .tx { flex: 1; min-width: 0; }
+.rrow .a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rrow .b { font-size: 11px; color: var(--pdim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rrow.on { background: var(--accent); color: #fff; }
+.rrow.on .b { color: rgba(255,255,255,.8); }
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
+.rrow.on mark, .row.focused mark { background: rgba(255,214,0,.45); }
+.preview { padding: 12px; overflow: hidden; }
+.thumb { aspect-ratio: 1.5; border-radius: 6px; background: var(--thumb); display: flex; align-items: center; justify-content: center; color: var(--pdim); }
+.preview .pn { margin: 8px 0 4px; word-break: break-all; }
+.preview .kv { font-size: 11px; color: var(--pdim); word-break: break-all; }
+.pathbar { height: 22px; flex: none; border-top: 1px solid var(--pline); display: flex; align-items: center; padding: 0 12px; font-size: 11px; color: var(--pdim); white-space: nowrap; overflow: hidden; }
+.toolbar { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; }
+.toolbar .title { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field { height: 28px; border-radius: 14px; background: var(--key); display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--pdim); width: 200px; flex: none; cursor: text; }
+.toolbar.on { padding-left: 8px; }
+.toolbar.on .title { display: none; }
+.toolbar.on .field { flex: 1; width: auto; }
+.field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--pink); font: 13px -apple-system, "Hiragino Sans", sans-serif; }
+.field input::placeholder { color: var(--pdim); }
+.scopebar { height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-top: 1px solid var(--pline); font-size: 12px; }
+.scopebar .lbl { color: var(--pdim); margin-right: 2px; }
+.tab { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--pdim);
+  font: 12px -apple-system, "Hiragino Sans", sans-serif; cursor: pointer; white-space: nowrap; }
+.tab.on { background: var(--sel); color: var(--pink); font-weight: 600; }
+.tab .n { font-weight: 400; color: var(--pdim); font-variant-numeric: tabular-nums; }
+.scopebar .kbd { margin-left: auto; font: 11px -apple-system, sans-serif; background: var(--key); border-radius: 4px; padding: 0 5px; }
+
+/* 説明の赤枠 */
+.annbox { box-shadow: inset 0 0 0 2px var(--ng); }
+.ann { position: absolute; left: 6px; right: 6px; bottom: 6px; background: var(--ng); color: #fff; font-size: 11px; font-weight: 600; line-height: 1.4; border-radius: 6px; padding: 4px 7px; white-space: normal; z-index: 1; }
+.scopebar.annbox { position: relative; }
+.tabann { color: var(--ng); font-weight: 700; font-size: 11.5px; margin-left: 8px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<h1>検索の範囲は、どこまで当たるか</h1>
+<p class="lead">⌘Fを押したときに「フォーカスのある列」が範囲になります。左の場所でも、その中のフォルダでも同じです。その場の絞り込みが見るのは直下だけです。①〜④はv0.5.0の動き、⑤はそのあとに足した「フォルダより下」の範囲、⑥は、そのあとに変えた「選んだだけのフォルダの中を探す」ルールです。上のボタンで場面を選び、「次へ」で1手ずつ進めてください。左のツリーが、そのときに探される範囲です。</p>
+
+<div class="scenes" id="scenes"></div>
+<div class="step">
+  <div class="no" id="stepno"></div>
+  <div class="cap" id="cap"></div>
+  <div class="nav"><button id="prev">← 戻る</button><button id="next" class="next">次へ →</button></div>
+</div>
+
+<div class="wrap">
+  <div class="treecard">
+    <div class="head" id="treehead"></div>
+    <div class="scope" id="treescope"></div>
+    <div id="tree"></div>
+    <div class="legend">
+      <span><i class="l1"></i>今⌘Fを押すと範囲になる行</span>
+      <span><i class="l2"></i>検索の範囲（探される行）</span>
+      <span><i class="l3"></i>当たって、パネルに出る</span>
+      <span><i class="l4"></i>名前は当たるのに、出ない</span>
+    </div>
+  </div>
+  <div class="stagecol">
+    <div class="stage">
+      <div class="panel">
+        <div class="side" id="side"></div>
+        <div class="right">
+          <div class="toolbar" id="toolbar">
+            <div class="title" id="title"></div>
+            <label class="field"><svg width="13" height="13" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.6 10.6 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="q" placeholder="検索" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <div class="scopebar" id="scopebar" hidden></div>
+          <div class="main" id="main"></div>
+          <div class="pathbar" id="pathbar"></div>
+        </div>
+      </div>
+    </div>
+    <p class="free">パネルはそのまま触れます。行のクリックか<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>で移り、<kbd>⌘F</kbd>（ブラウザが取るときは<kbd>Tab</kbd>）で検索、もう一度でホーム全体、<kbd>Esc</kbd>でやめます。触ると赤枠の説明は消えます。</p>
+  </div>
+</div>
+
+<h2 style="margin-top:22px">まとめ</h2>
+<table class="sum">
+  <tr><th>探したい範囲</th><th>今の操作</th><th>結果</th></tr>
+  <tr><td>左の場所の直下（ダウンロードの直下）</td><td>その列で⌘F</td><td>できる（場面①）</td></tr>
+  <tr><td>中のフォルダの直下（ダウンロード/請求書の直下）</td><td>→で中に入ってから⌘F</td><td>できる（場面②）。v0.5.0までは、選んだだけだと親の列が範囲になった（場面③）。今は選んだだけでよい（場面⑥）</td></tr>
+  <tr><td>ホームの下の階層すべて</td><td>⌘Fを2回</td><td>できる</td></tr>
+  <tr><td>あるフォルダの下の階層すべて（請求書より下を全部）</td><td>—</td><td>v0.5.0まではできなかった（場面④）。場面⑤で足した（→で入ってから⌘Fを2回）</td></tr>
+</table>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const F = (name, m) => ({ name, m });
+const D = (name, kids, m, label) => ({ name, kids, m, label });
+
+// 擬似のホーム。mは新しさ（大きいほど新しい）
+const DL = D('Downloads', [
+  D('請求書', [
+    D('2026', [F('invoice-2026-11.pdf', 11), F('invoice-2026-12.pdf', 18)], 18),
+    F('invoice-template.docx', 9), F('memo.txt', 14), F('見積-A社.pdf', 12)], 18),
+  D('スクショ', [F('shot-1215.png', 19)], 19),
+  F('installer.dmg', 16), F('invoice-sample.pdf', 13), F('photo.png', 17)], 19, 'ダウンロード');
+const DT = D('Desktop', [F('invoice-old.pdf', 5), F('todo.md', 15)], 15, 'デスクトップ');
+const PJ = D('projects', [D('billing', [F('invoice.ts', 10), F('README.md', 8)], 10)], 10);
+const HOME = D('d0ne1s', [DL, DT, PJ], 19);
+const ORDER = [];
+(function walk(n, parent, path, depth) {
+  n.parent = parent; n.path = path; n.depth = depth; ORDER.push(n);
+  if (n.kids) { n.kids.sort((a, b) => a.name.localeCompare(b.name, 'ja')); n.kids.forEach(k => walk(k, n, path ? path + '/' + k.name : k.name, depth + 1)); }
+})(HOME, null, '', 0);
+const RECENT = { name: '最近', recent: true, kids: [...DL.kids, ...DT.kids].sort((a, b) => b.m - a.m) };
+const PLACES = [RECENT, DL, DT, HOME];
+const label = n => n.deepOf ? label(n.deepOf) + '/**' : (n.label || n.name);
+const shownPath = n => n === RECENT ? '最近' : n === HOME ? '~' : '~/' + n.path;
+
+const ICON = {
+  folder: '<svg width="16" height="16" viewBox="0 0 16 16"><path fill="currentColor" d="M1.5 4A1.5 1.5 0 0 1 3 2.5h3L7.5 4H13A1.5 1.5 0 0 1 14.5 5.5v6A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg>',
+  file: '<svg width="16" height="16" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" d="M4 1.8h5l3 3v9.4H4zM9 1.8v3h3"/></svg>',
+  clock: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  down: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 5v5M5.8 8 8 10.3 10.2 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  desk: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 13.5h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  house: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 7.5 8 3l5.5 4.5V13H9.8V9.8H6.2V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+};
+const placeIcon = n => n === RECENT ? ICON.clock : n === DL ? ICON.down : n === DT ? ICON.desk : ICON.house;
+const icon = n => `<span class="ic ${n.kids ? 'f' : ''}">${n.kids ? ICON.folder : ICON.file}</span>`;
+
+const isDesc = (n, a) => { for (let p = n.parent; p; p = p.parent) if (p === a) return true; return false; };
+// ---- 語と当て方（アプリと同じルール） ----
+const norm = s => s.normalize('NFC').toLowerCase();
+const tokens = q => norm(q).split(/\s+/).filter(Boolean);
+const isExt = t => t.length > 1 && t[0] === '.';
+function nameMatch(e, toks) {
+  const name = norm(e.name);
+  return toks.every(t => t === '/' ? !!e.kids : isExt(t) ? (!e.kids && name.endsWith(t)) : name.includes(t));
+}
+const relPath = (e, base) => base === HOME ? e.path : e.path.slice(base.path.length + 1);
+function pathMatch(e, toks, base = HOME) {
+  const name = norm(e.name), path = norm(relPath(e, base));
+  return toks.every(t => t === '/' ? !!e.kids : isExt(t) ? (!e.kids && name.endsWith(t)) : path.includes(t));
+}
+function homeSearch(q, base = HOME) {
+  const toks = tokens(q);
+  if (!toks.length) return [];
+  const inName = e => toks.every(t => t === '/' || isExt(t) || norm(e.name).includes(t));
+  return ORDER.filter(e => isDesc(e, base) && pathMatch(e, toks, base)).sort((a, b) => (inName(b) - inName(a)) || (b.m - a.m));
+}
+function hl(name, toks) {
+  const low = name.toLowerCase(), hit = new Array(name.length).fill(false);
+  toks.filter(t => t !== '/').forEach(t => { for (let i = low.indexOf(t); i >= 0; i = low.indexOf(t, i + 1)) for (let j = 0; j < t.length; j++) hit[i + j] = true; });
+  let out = '', on = false;
+  for (let i = 0; i < name.length; i++) { if (hit[i] !== on) { out += hit[i] ? '<mark>' : '</mark>'; on = hit[i]; } out += esc(name[i]); }
+  return out + (on ? '</mark>' : '');
+}
+
+// ---- 状態（ColumnBrowserとPanelModelの写し） ----
+let S;
+function reset() {
+  S = { cols: [{ entries: PLACES, sel: 0 }], focus: 0, filter: null, search: null, marks: [], three: false, bySelection: false };
+  sync(0);
+  if (S.cols[1] && S.cols[1].entries.length) { S.focus = 1; S.cols[1].sel = 0; sync(1); }
+}
+const selected = i => { const c = S.cols[i]; return c && c.sel != null ? c.entries[c.sel] : null; };
+function sync(i) {
+  if (S.filter && S.filter.column > i) S.filter = null;
+  S.cols.length = i + 1;
+  const e = selected(i);
+  if (e && e.kids) S.cols.push({ entries: e.kids, sel: null });
+}
+// 今いる場所。場面⑥（bySelection）では、選んでいるものがフォルダなら、そのフォルダ（Finderのカラム表示と同じ）。「最近」の一覧の中は「最近」のまま
+const selectedFolder = () => { const e = selected(S.focus); if (S.focus === 1 && selected(0) === RECENT) return null; return S.bySelection && e && e.kids && S.cols[S.focus + 1] ? e : null; };
+const locationOf = () => selectedFolder() || (S.focus === 0 ? selected(0) : selected(S.focus - 1));
+const scopeOf = loc => (!loc || !loc.kids) ? HOME : loc;
+function select(column, row) {
+  if (S.search && column < (S.search.column == null ? 1 : S.search.column)) endSearch();
+  if (!S.cols[column] || !S.cols[column].entries[row]) return;
+  S.focus = column; S.cols[column].sel = row; sync(column);
+}
+function moveVertical(d) {
+  if (showsResults()) { const r = S.search.results; if (r.length) S.search.rsel = Math.max(0, Math.min(r.length - 1, S.search.rsel + d)); return; }
+  const c = S.cols[S.focus]; if (!c.entries.length) return;
+  c.sel = Math.max(0, Math.min(c.entries.length - 1, (c.sel == null ? 0 : c.sel + d))); sync(S.focus);
+}
+function moveRight() {
+  const n = S.cols[S.focus + 1], e = selected(S.focus);
+  if (e && e.kids && n && n.entries.length) { S.focus++; S.cols[S.focus].sel = 0; sync(S.focus); }
+}
+function moveLeft() { if (S.focus > 0) { S.focus--; sync(S.focus); } }
+function applyFilter(q, column) {
+  const t = tokens(q);
+  if (!t.length) { clearFilter(); return; }
+  if (S.filter && S.filter.column !== column) clearFilter();
+  const col = S.cols[column]; if (!col) return;
+  if (!S.filter) S.filter = { column, all: col.entries, orig: selected(column) };
+  S.filter.tokens = t;
+  const kept = selected(column);
+  const entries = S.filter.all.filter(e => nameMatch(e, t));
+  col.entries = entries;
+  const k = kept ? entries.indexOf(kept) : -1;
+  col.sel = k >= 0 ? k : (entries.length ? 0 : null);
+  S.focus = column;
+  if (selected(column) !== kept || !kept) sync(column);
+}
+function clearFilter() {
+  const f = S.filter; if (!f) return; S.filter = null;
+  const col = S.cols[f.column]; if (!col) return;
+  const sel = selected(f.column);
+  col.entries = f.all;
+  const want = sel || f.orig, k = want ? f.all.indexOf(want) : -1;
+  col.sel = k >= 0 ? k : null;
+  if (!sel) sync(f.column);
+}
+function beginSearch() {
+  const s = scopeOf(locationOf());
+  S.search = { local: s, deep: { deepOf: s }, scope: s, column: s === HOME ? null : (selectedFolder() ? S.focus + 1 : Math.max(S.focus, 1)), query: '', results: [], homeR: [], deepR: [], rsel: 0 };
+  runSearch();
+}
+// 範囲のタブ。案（three）では、フォルダのときだけ「〜より下」を間に足す
+function tabsOf(x) {
+  if (x.local === HOME) return [HOME];
+  return S.three && x.local !== RECENT ? [x.local, x.deep, HOME] : [x.local, HOME];
+}
+function toggleScope() {
+  const x = S.search; if (!x) return;
+  const t = tabsOf(x);
+  x.scope = t[(t.indexOf(x.scope) + 1) % t.length];
+  runSearch();
+}
+function runSearch() {
+  const x = S.search;
+  if (x.column != null) applyFilter(x.query, x.column);
+  x.homeR = homeSearch(x.query); x.deepR = x.local === HOME || x.local === RECENT ? [] : homeSearch(x.query, x.local);
+  x.results = x.scope.deepOf ? x.deepR : x.homeR; x.rsel = 0;
+}
+function endSearch() { S.search = null; clearFilter(); }
+const showsResults = () => !!S.search && (S.search.scope === HOME || !!S.search.scope.deepOf);
+
+// ---- 描く ----
+const Q = $('q');
+function annHTML(kind, i) {
+  const m = S.marks.find(m => kind === 'col' ? m.col === i : m[kind]);
+  return m ? `<div class="ann">${m.text}</div>` : '';
+}
+function previewHTML(e) {
+  if (!e) return '<div class="pane"></div>';
+  return `<div class="pane preview"><div class="thumb">${e.kids ? ICON.folder : ICON.file}</div><div class="pn">${esc(e.name)}</div><div class="kv">${esc(shownPath(e.parent))}</div></div>`;
+}
+function render() {
+  const x = S.search, toks = x ? tokens(x.query) : [];
+  // 場所の一覧
+  $('side').innerHTML = '<div class="label">場所</div>' + PLACES.map((p, r) =>
+    `<div class="row ${S.cols[0].sel === r ? (S.focus === 0 && !x ? 'focused' : 'selected') : ''}" data-c="0" data-r="${r}"><span class="ic p">${placeIcon(p)}</span><span class="nm">${esc(label(p))}</span></div>`).join('');
+  // ツールバー
+  const loc = locationOf();
+  $('toolbar').classList.toggle('on', !!x);
+  $('title').textContent = loc ? label(loc) : '';
+  const want = x ? x.query : '';
+  if (Q.value !== want) Q.value = want;
+  Q.placeholder = x ? `${label(x.scope)}を検索` : '検索';
+  if (x && document.activeElement !== Q) Q.focus({ preventScroll: true });
+  if (!x && document.activeElement === Q) Q.blur();
+  // 範囲の帯
+  const sb = $('scopebar'); sb.hidden = !x;
+  if (x) {
+    const tabs = tabsOf(x);
+    const count = s => !toks.length ? '' : s === HOME ? x.homeR.length : s.deepOf ? x.deepR.length : (S.filter ? S.cols[S.filter.column].entries.length : 0);
+    const tm = S.marks.find(m => m.tab);
+    sb.classList.toggle('annbox', !!tm);
+    sb.innerHTML = '<span class="lbl">検索:</span>' + tabs.map((s, i) =>
+      `<button class="tab ${s === x.scope ? 'on' : ''}" data-t="${i}">${esc(label(s))}<span class="n">${count(s)}</span></button>`).join('') +
+      (tm ? `<span class="tabann">← ${tm.text}</span>` : '') + '<span class="kbd">⌘F</span>';
+  }
+  // 列か、ホーム全体の結果
+  const main = $('main');
+  if (showsResults()) {
+    const r = x.results, cur = r[x.rsel];
+    const body = r.length ? r.map((e, i) => `<div class="rrow ${i === x.rsel ? 'on' : ''}" data-i="${i}">${icon(e)}<div class="tx"><div class="a">${hl(e.name, toks)}</div><div class="b">${esc(shownPath(e.parent))}</div></div></div>`).join('')
+      : `<div class="empty">${toks.length ? '当たるものがありません' : '語を打つと、下の階層すべてから探します'}</div>`;
+    main.innerHTML = `<div class="results ${S.marks.some(m => m.results) ? 'annbox' : ''}"><div class="list">${body}</div>${annHTML('results')}</div>` + previewHTML(cur);
+  } else {
+    const slots = [];
+    for (let i = 1; i < S.cols.length; i++) slots.push({ col: i });
+    const deep = selected(S.cols.length - 1);
+    if (S.cols.length > 1 && deep && !deep.kids) slots.push({ preview: deep });
+    const shown = slots.slice(-3);
+    while (shown.length < 3) shown.push({});
+    main.innerHTML = shown.map(s => {
+      if (s.preview) return previewHTML(s.preview);
+      if (s.col == null) return '<div class="pane"></div>';
+      const c = S.cols[s.col], filtered = S.filter && S.filter.column === s.col;
+      const rows = c.entries.map((e, r) => `<div class="row ${c.sel === r ? (S.focus === s.col ? 'focused' : 'selected') : ''}" data-c="${s.col}" data-r="${r}">${icon(e)}<span class="nm">${filtered ? hl(e.name, toks) : esc(e.name)}</span>${e.kids ? '<span class="chev">›</span>' : ''}</div>`).join('');
+      const marked = S.marks.some(m => m.col === s.col);
+      return `<div class="pane ${marked ? 'annbox' : ''}">${rows || (filtered ? '<div class="empty">当たるものがありません</div>' : '')}${annHTML('col', s.col)}</div>`;
+    }).join('');
+  }
+  const cur = showsResults() ? x.results[x.rsel] : selected(S.focus);
+  $('pathbar').textContent = cur ? shownPath(cur) : '';
+  renderTree();
+}
+function renderTree() {
+  const x = S.search, toks = x ? tokens(x.query) : [];
+  const scope = x ? x.scope : scopeOf(locationOf());
+  const deep = scope.deepOf || null;
+  const inRange = scope === HOME ? n => n !== HOME : deep ? n => isDesc(n, deep) : scope === RECENT ? n => n.parent === DL || n.parent === DT : n => n.parent === scope;
+  const under = n => scope === RECENT ? isDesc(n, DL) || isDesc(n, DT) : isDesc(n, scope);
+  $('treehead').textContent = x ? '検索の範囲' : '今⌘Fを押すと、範囲は';
+  $('treescope').textContent = scope === HOME ? 'd0ne1sの下の階層すべて' : deep ? `「${label(deep)}」より下の階層すべて` : scope === RECENT ? '「最近」の一覧（ダウンロードとデスクトップの直下）' : `「${label(scope)}」の直下だけ`;
+  $('tree').innerHTML = ORDER.map(n => {
+    const r = inRange(n);
+    const hit = x && toks.length && r && (scope === HOME ? pathMatch(n, toks) : deep ? pathMatch(n, toks, deep) : nameMatch(n, toks));
+    const miss = x && toks.length && scope !== HOME && !deep && !r && under(n) && nameMatch(n, toks);
+    const cls = miss ? 'miss' : r ? (x ? 'range' : 'would') + (hit ? ' hit' : '') : '';
+    const tag = miss ? '<span class="tag m">出ない</span>' : hit ? '<span class="tag h">出る</span>' : (n === scope || n === deep) ? `<span class="tag loc">${x ? '範囲' : '今いる場所'}</span>` : '';
+    return `<div class="tr ${cls}" style="padding-left:${6 + n.depth * 16}px">${icon(n)}<span class="tn">${esc(label(n))}${n.kids ? '/' : ''}</span>${tag}</div>`;
+  }).join('');
+}
+
+// ---- 場面 ----
+const pick = (c, name) => select(c, S.cols[c].entries.findIndex(e => label(e) === name));
+const type = s => { S.search.query = s; runSearch(); };
+const SC = [
+  { title: '① 左の場所の中を絞り込む', verdict: ['ok', 'できる'], steps: [
+    { run: () => { pick(0, 'ダウンロード'); moveRight(); }, marks: [{ col: 1, text: 'フォーカスはこの列（ダウンロードの中身）' }],
+      cap: '左の場所で「ダウンロード」を選び、中身の列にフォーカスがある状態です。左のツリーの点線が、ここで⌘Fを押したときの範囲です。' },
+    { run: () => beginSearch(), marks: [{ tab: true, text: '範囲は「ダウンロード」' }],
+      cap: '<kbd>⌘F</kbd>を押すと、ツールバーの下に範囲のタブが出ます。範囲は、今いる場所の「ダウンロード」です。' },
+    { run: () => type('invoice'), marks: [{ col: 1, text: 'この列だけが絞り込まれる（直下の1件）' }],
+      cap: '<code>invoice</code>と打つと、ダウンロードの直下で名前が当たる1件だけが残ります。ツリーの赤い行は、名前は当たるのに、下の階層にあるので出ないものです。' },
+  ] },
+  { title: '② 中のフォルダの中を絞り込む', verdict: ['ok', 'できる'], steps: [
+    { run: () => { pick(0, 'ダウンロード'); pick(1, '請求書'); moveRight(); }, marks: [{ col: 2, text: 'フォーカスはこの列（請求書の中身）' }],
+      cap: 'ダウンロードの中の「請求書」を選び、<kbd>→</kbd>で中に入った状態です。フォーカスが請求書の中身の列に移っています。' },
+    { run: () => beginSearch(), marks: [{ tab: true, text: '範囲は「請求書」' }],
+      cap: '<kbd>⌘F</kbd>を押すと、範囲は「請求書」になります。左の場所でなくても、フォーカスのある列のフォルダが範囲になります。' },
+    { run: () => type('invoice'), marks: [{ col: 2, text: 'この列だけが絞り込まれる（請求書の直下の1件）' }],
+      cap: '<code>invoice</code>と打つと、請求書の直下が絞り込まれます。何階層の深さでも同じです。質問にあった「ダウンロードの中のフォルダの中で絞り込む」は、これでできています。' },
+  ] },
+  { title: '③ 引っかかりやすいところ', verdict: ['warn', '注意'], steps: [
+    { run: () => { pick(0, 'ダウンロード'); pick(1, '請求書'); }, marks: [{ col: 1, text: 'フォーカスはまだこの列' }, { col: 2, text: '中身は見えているが、フォーカスはない' }],
+      cap: '「請求書」を選んだだけで、<kbd>→</kbd>を押していない状態です。右に請求書の中身が見えていますが、フォーカスはダウンロードの列にあります。' },
+    { run: () => beginSearch(), marks: [{ tab: true, text: '「請求書」ではなく「ダウンロード」' }],
+      cap: 'ここで<kbd>⌘F</kbd>を押すと、範囲は「請求書」ではなく「ダウンロード」になります。' },
+    { run: () => type('invoice'), marks: [{ col: 1, text: '絞り込まれたのはダウンロードの列' }],
+      cap: '絞り込まれるのはダウンロードの列です。「請求書」は名前が当たらないので消え、右の列も入れ替わります。請求書の中を絞り込むには、②のように先に<kbd>→</kbd>で入ります。' },
+  ] },
+  { title: '④ フォルダの下の階層まで探す', verdict: ['ng', 'できない'], steps: [
+    { run: () => { pick(0, 'ダウンロード'); pick(1, '請求書'); moveRight(); beginSearch(); type('invoice'); }, marks: [{ col: 2, text: '出るのは直下の1件。2026の中の2件は出ない' }],
+      cap: '②の続きです。請求書より下には<code>invoice</code>が3件ありますが、出るのは直下の1件だけです。<code>2026</code>の中の2件（ツリーの赤い行）は出ません。' },
+    { run: () => toggleScope(), marks: [{ results: true, text: 'デスクトップやprojectsのものも混ざる（6件）' }],
+      cap: 'もう一度<kbd>⌘F</kbd>を押すと、ホーム全体を下の階層まで探します。2026の中の2件も出ますが、請求書と関係のない場所のものも混ざります。' },
+    { run: () => type('請求書 invoice'), marks: [{ results: true, text: 'フォルダの名前がパスに当たり、請求書より下の3件になる' }],
+      cap: '今できる代わりの方法です。語はパスにも当たるので、フォルダの名前も打つと、請求書より下の3件だけになります。「請求書より下を全部」という範囲そのものは、今はありません。' },
+  ] },
+  { title: '⑤ フォルダより下を探す', verdict: ['ok', '実装した'], steps: [
+    { run: () => { S.three = true; pick(0, 'ダウンロード'); pick(1, '請求書'); moveRight(); beginSearch(); type('invoice'); }, marks: [{ tab: true, text: '間に「請求書/**」が入る。件数で、下にもあると分かる' }],
+      cap: '④と同じ状態です。フォルダが範囲で、下の階層があるときだけ、タブの間に「請求書/**」を足します。1回目の<kbd>⌘F</kbd>は今と同じで、直下の絞り込みです。件数が1・3・6と並ぶので、下の階層に2件あることが打った時点で分かります。' },
+    { run: () => toggleScope(), marks: [{ results: true, text: '請求書より下の3件だけ。ほかの場所のものは混ざらない' }],
+      cap: 'もう一度<kbd>⌘F</kbd>を押すと、請求書より下を下の階層まで探します。出し方はホーム全体のときと同じ結果の一覧で、<code>2026</code>の中の2件も出ます。' },
+    { run: () => toggleScope(), marks: [{ results: true, text: '今と同じ、ホーム全体の6件' }],
+      cap: 'さらに<kbd>⌘F</kbd>を押すと、今と同じホーム全体です。もう一度押すと直下に戻ります。押すたびに1段ずつ広がります。「最近」とホームが範囲のときは、タブは今のままです。' },
+  ] },
+  { title: '⑥ 選んだフォルダの中を探す', verdict: ['ok', '実装した'], steps: [
+    { run: () => { S.three = true; S.bySelection = true; pick(0, 'ダウンロード'); pick(1, '請求書'); }, marks: [{ col: 2, text: '選んだだけで、この列が範囲になる' }],
+      cap: '③と同じ、「請求書」を選んだだけの状態です。選んでいるものがフォルダなら、その中身（いちばん右の列）を範囲にします。ツールバーの名前も「請求書」になります。Finderのカラム表示と同じルールです。「最近」の一覧の中だけは、フォルダを選んでいても「最近」のままです。' },
+    { run: () => { beginSearch(); type('invoice'); }, marks: [{ col: 2, text: '→を押さなくても、請求書の中が絞り込まれる' }],
+      cap: '<kbd>⌘F</kbd>を押して<code>invoice</code>と打つと、請求書の中が絞り込まれます。タブも「請求書 | 請求書/** | d0ne1s」になり、もう一度<kbd>⌘F</kbd>で請求書より下を探せます。' },
+    { run: () => { endSearch(); moveLeft(); moveLeft(); beginSearch(); type('invoice'); }, marks: [{ col: 1, text: '←で戻ってから⌘Fを押すと、ダウンロードの列' }],
+      cap: '引き換えに、フォルダを選んでいるときは、その列（ダウンロード）を絞り込めなくなります。絞り込むには、<kbd>←</kbd>で戻ってから<kbd>⌘F</kbd>を押すか、ファイルを選んでから<kbd>⌘F</kbd>を押します。今の「<kbd>→</kbd>で入ってから」と、手間のかかる側が入れ替わります。' },
+  ] },
+];
+let cur = { si: 0, k: 0 };
+function show(si, k) {
+  cur = { si, k };
+  reset();
+  const sc = SC[si];
+  for (let j = 0; j <= k; j++) sc.steps[j].run();
+  S.marks = sc.steps[k].marks || [];
+  $('scenes').innerHTML = SC.map((s, i) => `<button class="${i === si ? 'on' : ''}" data-s="${i}">${s.title}<span class="badge ${s.verdict[0]}">${s.verdict[1]}</span></button>`).join('');
+  $('stepno').textContent = `${k + 1} / ${sc.steps.length}`;
+  $('cap').innerHTML = `<span>${sc.steps[k].cap}</span>`;
+  $('prev').disabled = k === 0 && si === 0;
+  $('next').disabled = k === sc.steps.length - 1 && si === SC.length - 1;
+  $('next').textContent = k === sc.steps.length - 1 && si < SC.length - 1 ? '次の場面へ →' : '次へ →';
+  render();
+}
+$('scenes').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) show(+b.dataset.s, 0); });
+$('next').addEventListener('click', () => cur.k < SC[cur.si].steps.length - 1 ? show(cur.si, cur.k + 1) : show(cur.si + 1, 0));
+$('prev').addEventListener('click', () => cur.k > 0 ? show(cur.si, cur.k - 1) : show(cur.si - 1, SC[cur.si - 1].steps.length - 1));
+
+// ---- 自由に触る ----
+const user = () => { S.marks = []; };
+function onRow(ev) { const r = ev.target.closest('.row'); if (!r) return false; user(); select(+r.dataset.c, +r.dataset.r); render(); return true; }
+$('side').addEventListener('click', onRow);
+$('main').addEventListener('click', ev => {
+  if (onRow(ev)) return;
+  const rr = ev.target.closest('.rrow'); if (rr && S.search) { user(); S.search.rsel = +rr.dataset.i; render(); }
+});
+$('scopebar').addEventListener('click', ev => {
+  const t = ev.target.closest('.tab'); if (!t || !S.search) return;
+  user(); S.search.scope = tabsOf(S.search)[+t.dataset.t]; runSearch(); render();
+});
+Q.addEventListener('focus', () => { if (!S.search) { user(); beginSearch(); render(); } });
+Q.addEventListener('input', () => { if (!S.search) beginSearch(); user(); S.search.query = Q.value; runSearch(); render(); });
+document.addEventListener('keydown', ev => {
+  if ((ev.metaKey && ev.key.toLowerCase() === 'f') || ev.key === 'Tab') { ev.preventDefault(); user(); S.search ? toggleScope() : beginSearch(); render(); return; }
+  if (ev.isComposing) return;
+  if (S.search) {
+    if (ev.key === 'Escape') { ev.preventDefault(); user(); endSearch(); render(); }
+    else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') { ev.preventDefault(); user(); moveVertical(ev.key === 'ArrowUp' ? -1 : 1); render(); }
+    else if (ev.key === 'Backspace' && Q.value === '' && S.search.scope !== HOME) { user(); S.search.scope = HOME; runSearch(); render(); }
+    return;
+  }
+  const k = { ArrowUp: () => moveVertical(-1), ArrowDown: () => moveVertical(1), ArrowLeft: moveLeft, ArrowRight: moveRight }[ev.key];
+  if (k) { ev.preventDefault(); user(); k(); render(); }
+});
+
+window.__show = show;
+window.__state = () => ({ focus: S.focus, cols: S.cols.map(c => c.entries.map(label)), filter: S.filter ? S.filter.column : null,
+  scope: S.search ? label(S.search.scope) : null, results: S.search ? S.search.results.map(e => e.path) : null });
+show(0, 0);
+})();
+</script>
+</body>
+</html>

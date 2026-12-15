@@ -47,7 +47,7 @@ final class ColumnBrowserTests: XCTestCase {
     }
     private func load(_ e: FileEntry) -> [FileEntry] { tree[e.path] ?? [] }
     private func make() -> ColumnBrowser {
-        var b = ColumnBrowser()
+        var b = ColumnBrowser(listPlace: "place:最近")
         b.reset(places: [place("最近"), place("ホーム")], loader: load)
         return b
     }
@@ -131,17 +131,74 @@ final class ColumnBrowserTests: XCTestCase {
         XCTAssertEqual(b.current?.name, "a.png")
     }
 
-    func testLocationIsWhatTheFocusedColumnShows() {
+    /// 今いる場所は、選んでいるものがフォルダならそのフォルダ、ファイルならその列のフォルダ（Finderのカラム表示と同じ）
+    func testLocationFollowsSelectedFolder() {
         var b = make()
         XCTAssertEqual(b.location?.name, "最近") // 開いた直後は「最近」の中にいる
         b.moveLeft()
         XCTAssertEqual(b.location?.name, "最近") // 場所の一覧では、選んでいる場所
+        XCTAssertEqual(b.locationColumn, 1)
         b.moveVertical(1, loader: load)
         XCTAssertEqual(b.location?.name, "ホーム")
-        b.moveRight(loader: load) // station を選ぶ（中身はホーム）
-        XCTAssertEqual(b.location?.name, "ホーム")
-        b.moveRight(loader: load) // station の中へ
+        b.moveRight(loader: load) // ホームの列で、先頭のstationを選んだ。選んだだけで、stationが今いる場所になる
+        XCTAssertEqual(b.focus, 1)
         XCTAssertEqual(b.location?.path, "/h/station")
+        XCTAssertEqual(b.locationColumn, 2) // 中身は右の列
+        b.moveVertical(1, loader: load) // memo.md。ファイルを選んでいるときは、その列のフォルダ
+        XCTAssertEqual(b.location?.name, "ホーム")
+        XCTAssertEqual(b.locationColumn, 1)
+        b.moveVertical(1, loader: load) // empty。中身が空のフォルダでも同じ
+        XCTAssertEqual(b.location?.path, "/h/empty")
+        XCTAssertEqual(b.locationColumn, 2)
+        b.moveVertical(-2, loader: load)
+        b.moveRight(loader: load) // stationの中へ。先頭はCHANGELOG.md
+        XCTAssertEqual(b.location?.path, "/h/station")
+        XCTAssertEqual(b.locationColumn, 2)
+        b.moveVertical(1, loader: load) // docs
+        XCTAssertEqual(b.location?.path, "/h/station/docs")
+        XCTAssertEqual(b.locationColumn, 3)
+    }
+
+    /// 「最近」の一覧の中では、フォルダを選んでいても「最近」のまま。中へ入れば、そのフォルダになる
+    func testLocationStaysInRecentList() {
+        let unzipped = dir("/h/Downloads/unzipped")
+        let loader: (FileEntry) -> [FileEntry] = { e in
+            e.path == "place:最近" ? [unzipped, self.file("/h/Downloads/a.png")] : e.path == unzipped.path ? [self.file("/h/Downloads/unzipped/x.txt")] : self.load(e)
+        }
+        var b = ColumnBrowser(listPlace: "place:最近")
+        b.reset(places: [place("最近"), place("ホーム")], loader: loader)
+        XCTAssertEqual(b.current?.name, "unzipped") // 開いた直後に、いちばん新しいものとしてフォルダが選ばれている
+        XCTAssertEqual(b.location?.name, "最近")
+        XCTAssertEqual(b.locationColumn, 1)
+        b.moveRight(loader: loader)
+        XCTAssertEqual(b.location?.path, unzipped.path)
+        XCTAssertEqual(b.locationColumn, 2)
+        // 一覧の場所を渡していなければ、ほかの列と同じく、選んだフォルダになる
+        var plain = ColumnBrowser()
+        plain.reset(places: [place("最近"), place("ホーム")], loader: loader)
+        XCTAssertEqual(plain.location?.path, unzipped.path)
+        XCTAssertEqual(plain.locationColumn, 2)
+    }
+
+    /// フォルダを選んだだけで、その中身の列を絞り込む。やめたとき、当たるものがなければフォーカスを元の列に戻す
+    func testFilterSelectedFolderAndClear() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.select(column: 1, row: 0, loader: load) // station を選んだだけ（フォーカスは列1）
+        XCTAssertEqual(b.locationColumn, 2)
+        b.applyFilter("zzz", column: 2, loader: load)
+        XCTAssertEqual(b.columns[2].entries, [])
+        XCTAssertEqual(b.focus, 2)
+        b.clearFilter(loader: load)
+        XCTAssertEqual(b.focus, 1) // 何も選んでいない列に残さない
+        XCTAssertEqual(b.current?.name, "station")
+        XCTAssertEqual(b.columns[2].entries.map(\.name), ["CHANGELOG.md", "docs"])
+        // 当たったものを選んでいれば、選んだまま（フォーカスは中身の列）
+        b.applyFilter("change", column: 2, loader: load)
+        XCTAssertEqual(b.current?.name, "CHANGELOG.md")
+        b.clearFilter(loader: load)
+        XCTAssertEqual(b.focus, 2)
+        XCTAssertEqual(b.current?.name, "CHANGELOG.md")
     }
 
     // MARK: - その場の絞り込み
@@ -422,6 +479,29 @@ final class FileIndexTests: XCTestCase {
         XCTAssertEqual(index.search("png", under: "Downloads")!.total, 2)
     }
 
+    /// フォルダの下に、孫より下のものがあるか（「フォルダより下」のタブを出すかどうか）
+    func testHasNested() {
+        let index = FileIndex()
+        index.add([
+            item("Downloads", dir: true), item("Downloads/a.png"), item("Downloads/Sub", dir: true), item("Downloads/Sub/b.png"),
+            item("Downloads2/x/y.png"), item("Desktop", dir: true), item("Desktop/d.png"), item("Desktop/empty", dir: true),
+            item("notes/ideas/deep/z.md"),
+        ])
+        XCTAssertTrue(index.hasNested(under: "Downloads"))
+        XCTAssertTrue(index.hasNested(under: "downloads")) // 大文字小文字は無視する
+        XCTAssertFalse(index.hasNested(under: "Downloads/Sub")) // 直下にファイルがあるだけ
+        XCTAssertFalse(index.hasNested(under: "Desktop")) // 直下のファイルと空のフォルダだけ
+        XCTAssertFalse(index.hasNested(under: "Download")) // 名前が似た隣のフォルダは見ない
+        XCTAssertTrue(index.hasNested(under: "notes"))
+        XCTAssertTrue(index.hasNested(under: "notes/ideas"))
+        XCTAssertFalse(index.hasNested(under: "notes/ideas/deep"))
+        XCTAssertFalse(index.hasNested(under: "nowhere"))
+        XCTAssertFalse(index.hasNested(under: "")) // ホーム全体は、ホームのタブで探す
+        // 消したものは数えない
+        index.removeSubtree("Downloads/Sub")
+        XCTAssertFalse(index.hasNested(under: "Downloads"))
+    }
+
     /// `/`だけの語はフォルダだけを残す。パスの区切りには当てない
     func testFolderToken() {
         let index = FileIndex()
@@ -503,6 +583,42 @@ final class SearchScopeTests: XCTestCase {
         XCTAssertEqual(of(nil), .home)
         XCTAssertEqual(of(recent).label, "最近")
         XCTAssertEqual(of(dir("/Users/me/x")).symbol, "folder.fill")
+    }
+
+    /// 範囲の帯のタブの並びと、⌘Fで切り替える順
+    func testTabsAndNext() {
+        let folder = SearchScope.folder(path: "/Users/me/Downloads/invoices", name: "invoices", symbol: nil)
+        let subtree = SearchScope.subtree(path: "/Users/me/Downloads/invoices", name: "invoices", symbol: nil)
+        // 下の階層があるフォルダは、間に「フォルダより下」が入る
+        let three = SearchScope.tabs(local: folder, hasNested: true)
+        XCTAssertEqual(three, [folder, subtree, .home])
+        XCTAssertEqual(SearchScope.next(after: folder, in: three), subtree)
+        XCTAssertEqual(SearchScope.next(after: subtree, in: three), .home)
+        XCTAssertEqual(SearchScope.next(after: .home, in: three), folder) // ホームの次は、始めた場所に戻る
+        // 下の階層がなければ、今までと同じ2つ
+        let two = SearchScope.tabs(local: folder, hasNested: false)
+        XCTAssertEqual(two, [folder, .home])
+        XCTAssertEqual(SearchScope.next(after: folder, in: two), .home)
+        XCTAssertEqual(SearchScope.next(after: .home, in: two), folder)
+        // 「最近」には、フォルダより下がない
+        XCTAssertEqual(SearchScope.tabs(local: .recent, hasNested: true), [.recent, .home])
+        // ホームから始めたら、ホームだけで、切り替える先もない
+        XCTAssertEqual(SearchScope.tabs(local: .home, hasNested: true), [.home])
+        XCTAssertNil(SearchScope.next(after: .home, in: [.home]))
+        XCTAssertNil(SearchScope.next(after: .recent, in: three)) // タブにない範囲からは切り替えない
+        // 列をその場で絞り込むのは、「最近」とフォルダの直下だけ
+        XCTAssertTrue(folder.filtersInPlace)
+        XCTAssertTrue(SearchScope.recent.filtersInPlace)
+        XCTAssertFalse(subtree.filtersInPlace)
+        XCTAssertFalse(SearchScope.home.filtersInPlace)
+        XCTAssertEqual(subtree.label, "invoices/**")
+        // 長い名前は、フォルダの名前だけを省略して、末尾の`/**`は残す
+        let long = SearchScope.subtree(path: "/Users/me/a-very-long-folder-name", name: "a-very-long-folder-name", symbol: nil)
+        XCTAssertEqual(long.tabTitle(long.label, limit: 12), "a-ver…-name/**")
+        XCTAssertEqual(folder.tabTitle("invoices", limit: 12), "invoices")
+        XCTAssertEqual(SearchScope.home.tabTitle("a-very-long-user-name", limit: 12), "a-ver…-name")
+        XCTAssertEqual(SearchScope.nameLimit(tabs: 3), 12)
+        XCTAssertEqual(SearchScope.nameLimit(tabs: 2), 24)
     }
 
     func testNameFilter() {

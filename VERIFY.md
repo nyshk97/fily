@@ -50,7 +50,7 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 | `--action open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に開く |
 | `--reload` | 列の中身を読み直す |
 | `--appearance light\|dark\|system` | パネルの見た目を切り替える |
-| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・もう一方の件数の`otherTotal`）・インデックスの件数・権限・ペーストボード・最後の操作 |
+| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・`scopeTabs`・`homeTotal`・`subtreeTotal`）・インデックスの件数・権限・ペーストボード・最後の操作 |
 | `--dump-index <txt>` | インデックスに入っているパスをすべて書き出す |
 | `--snapshot <png>` | パネルを画像で保存する |
 
@@ -71,11 +71,16 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 - ホームから検索: 左のホームを選んで（`--select 0,4`）`--search --query png` → `scopeTabs`がホームの1つだけ。もう一度`--search`しても変わらない
 - その場の絞り込み: 左のダウンロードを選んで（`--select 0,1`）`--search --query png` → `showsResults`がfalse、`filterColumn`が1、`columns`の列1が`photo.png`だけ。続けて`--key escape` → 列1が4件に戻り、`photo.png`を選んだまま
 - 範囲の切り替え: 上に続けて`--search` → `showsResults`がtrueで、`scopeTabs`のhomeが選ばれる。もう一度`--search`で、同じ絞り込みに戻る
-- フォルダだけ: 左のhome（`--select 0,4`）→ `proj`を選んで（`--select 1,<projの行>`）`--key right --search --query /` → 列2が`build`・`dist`・`node_modules`・`src`だけ（名前の順のまま。`Sample.app`と`README.md`は消える）。`--key down`で`dist`へ動く
+- 選んだフォルダが範囲: 左のhome（`--select 0,4`）→ `notes`を選んだだけで（`--select 1,<notesの行>`）`--search --query md` → `scopeTabs`の先頭が`notes`で、`filterColumn`が2、`focus`が2。`--snapshot`を`--search`の前に撮ると、ツールバーの名前が`notes`になっている。語を`zzz`にして`--key escape` → `focus`が1に戻り、`notes`を選んだまま
+- ファイルを選んでいるときは、その列のフォルダ: 上の`notes`に`--key right`で入り、`README.md`を選んで（`--select 2,<README.mdの行>`）`--search --query md` → `scopeTabs`の先頭が`notes`。`--key right`で入った直後は、先頭の`deep-link`（フォルダ）が選ばれているので、そのまま`--search`すると範囲は`deep-link`になる
+- 「最近」の例外: 検証用のホームの`Desktop`に、ファイルを1つ入れたフォルダを一時的に作る（「最近」の先頭に出る。確認のあとに消す）。`--show --search --query png` → フォルダが選ばれていても、`scopeTabs`の先頭が「最近」で、`filterColumn`が1。`--show --key right --search` → そのフォルダが範囲になる
+- フォルダより下: 左のhome（`--select 0,4`）→ `notes`を選んで（`--select 1,<notesの行>`）`--search --query md` → `scopeTabs`が`notes`（1件）・`notes/**`（2件）・`home`の3つで、`filterColumn`が2。続けて`--search` → `showsResults`がtrueで、`results`が`~/notes/README.md`と`~/notes/ideas/pricing.md`だけ。もう一度`--search`でhome、さらに`--search`で直下の絞り込みに戻る
+- フォルダより下のタブが出ない場面: 左のダウンロード（サブフォルダがない）、`notes`の中の`deep-link`（深い場所のリンク）、`proj`の中の`node_modules`を選んで`--search` → `scopeTabs`が2つのまま。「最近」も2つ、ホームは1つ
+- フォルダだけ: 左のhome（`--select 0,4`）→ `proj`を選んで（`--select 1,<projの行>`）`--search --query /` → 列2が`build`・`dist`・`node_modules`・`src`だけ（名前の順のまま。`Sample.app`と`README.md`は消える）。`--key down`で`dist`へ動く
 - 場所を押してやめる: 上に続けて`--select 0,0` → `searchActive`がfalseになり、列1が「最近」の中身になる
 - 隠しファイルを切り替えても絞り込みが残る: 絞り込んだまま`--key hidden` → 読み直した中身を同じ語で絞る。確認のあとは`--key hidden`で戻す（次に開いたときも残るため）
 
-見た目は`--snapshot`で撮る。⌘FとBackspaceは、`desktop`系のツールの`key`で実際のキーも送る（`BackSpace`）。範囲の帯のタブのクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。
+見た目は`--snapshot`で撮る。タブが3つのときの幅は、検証用のホームの`notes`の中に、長い名前のフォルダとその中のサブフォルダを一時的に作って撮る（確認のあとに消す）。⌘FとBackspaceは、`desktop`系のツールの`key`で実際のキーも送る（`BackSpace`）。範囲の帯のタブのクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。
 
 ## ドラッグ
 

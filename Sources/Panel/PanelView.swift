@@ -35,8 +35,8 @@ struct PanelActions {
     let contextMenu: (FileEntry, NSEvent, NSView) -> Void
     /// 虫眼鏡（⌘Fと同じ）。検索欄を出していなければ出し、出していれば範囲を切り替える
     let find: () -> Void
-    /// 範囲の帯で、選んでいないほうのタブを押した（⌘Fと同じ）
-    let toggleScope: () -> Void
+    /// 範囲の帯で、選んでいないタブを押した。そのタブの範囲にする
+    let selectScope: (SearchScope) -> Void
     let open: (FileEntry) -> Void
     let drag: (FileEntry, NSEvent) -> Void
 }
@@ -101,7 +101,7 @@ struct PanelView: View {
                 .frame(height: PanelLayout.fieldHeight)
                 .background(Capsule().fill(Color.primary.opacity(0.08)))
             } else {
-                // 名前は、⌘Fで検索したときの範囲と同じもの（キー操作の対象の列に中身を出している場所）。
+                // 名前は、⌘Fで検索したときの範囲と同じもの（選んでいるものがフォルダならそのフォルダ、ファイルならその列のフォルダ）。
                 // 押してもパネルを動かせるように、クリックは後ろの`WindowDragArea`へ通す
                 Text(model.browser.location?.name ?? "")
                     .font(.system(size: 14, weight: .semibold))
@@ -138,16 +138,16 @@ struct PanelView: View {
     // MARK: - 範囲の帯
 
     /// 検索中だけ、ツールバーの下に出す。Finderの検索と同じく、始めた場所とホームをタブで並べ、語があれば当たった件数を添える。
-    /// 選んでいないほうのタブを押すか⌘Fで切り替える。始めた場所がホームなら、ホームのタブだけ
+    /// 始めた場所がフォルダで、下の階層があれば、間に「フォルダより下」のタブを足す。
+    /// 選んでいないタブを押すと、その範囲に切り替わる。⌘Fは1段ずつ広げる。始めた場所がホームなら、ホームのタブだけ
     private var scopeBar: some View {
         HStack(spacing: 4) {
             Text("検索:").foregroundStyle(.secondary).padding(.trailing, 2)
-            if model.localScope != .home {
-                scopeTab(model.localScope)
+            ForEach(Array(model.scopeTabs.enumerated()), id: \.offset) { _, s in
+                scopeTab(s)
             }
-            scopeTab(.home)
             Spacer(minLength: 8)
-            if model.otherScope != nil {
+            if model.nextScope != nil {
                 keycap("⌘F").font(.system(size: 11)).help("範囲を切り替える")
             }
         }
@@ -162,7 +162,7 @@ struct PanelView: View {
         return HStack(spacing: 5) {
             Image(systemName: s.symbol).font(.system(size: 11))
             // タブは縮めずに出すので、長いフォルダ名はここで中央を省略する
-            Text(model.name(of: s).middleTruncated(max: 24)).fontWeight(on ? .semibold : .regular)
+            Text(s.tabTitle(model.name(of: s), limit: SearchScope.nameLimit(tabs: model.scopeTabs.count))).fontWeight(on ? .semibold : .regular)
             if let n = model.total(in: s) {
                 Text("\(n)").monospacedDigit().foregroundStyle(.secondary)
             }
@@ -173,7 +173,7 @@ struct PanelView: View {
         .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.12) : .clear))
         .fixedSize()
         .contentShape(Rectangle())
-        .onTapGesture { if !on { actions.toggleScope() } }
+        .onTapGesture { if !on { actions.selectScope(s) } }
     }
 
     private func keycap(_ key: String) -> some View {
@@ -223,6 +223,12 @@ struct PanelView: View {
         }
     }
 
+    /// ⌘Fで切り替える先の名前（当たるものがないときの案内に出す）。長い名前はタブと同じく縮める
+    private var nextScopeTitle: String {
+        let next = model.nextScope ?? .home
+        return next.tabTitle(model.name(of: next), limit: SearchScope.nameLimit(tabs: 2))
+    }
+
     private func columnView(_ index: Int) -> some View {
         let column = model.browser.columns[index]
         let recents = index == 1 && model.showsRecents
@@ -235,7 +241,7 @@ struct PanelView: View {
                     if column.entries.isEmpty {
                         Group {
                             if filtered {
-                                Text("「\(model.query.trimmingCharacters(in: .whitespaces))」に当たるものはありません\n⌘Fで\(Env.homeName)を探す")
+                                Text("「\(model.query.trimmingCharacters(in: .whitespaces))」に当たるものはありません\n⌘Fで\(nextScopeTitle)を探す")
                             } else {
                                 Text("空のフォルダ")
                             }

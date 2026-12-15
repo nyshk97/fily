@@ -261,6 +261,25 @@ final class FileIndex {
         return Result(items: top.sorted().map { itemLocked(Int($0)) }, total: total)
     }
 
+    /// `folder`（ホームから見たパス）の下に、孫より下のもの（`folder/a/b`）があるか。
+    /// なければ、フォルダより下を探しても直下と変わらない
+    func hasNested(under folder: String) -> Bool {
+        let norm = Self.normalize(folder)
+        guard !norm.isEmpty else { return false }
+        lock.lock(); defer { lock.unlock() }
+        let slash = UInt8(ascii: "/")
+        // `\0` + パス + `/` で始まるものが、その下にあるもの
+        let needle: [UInt8] = [0] + norm + [slash]
+        var from = 0
+        while let pos = Self.find(needle, in: hay, from: from) {
+            let i = indexLocked(ofHayPosition: pos + 1)
+            let end = i + 1 < hayStart.count ? Int(hayStart[i + 1]) - 1 : hay.count - 1
+            if flags[i] & 2 == 0, hay[(pos + needle.count)..<end].contains(slash) { return true }
+            from = end
+        }
+        return false
+    }
+
     /// `/`だけで探したとき。フォルダをすべて、変更日時の新しい順に返す
     private func folders(under folder: String?, limit: Int) -> Result {
         let scope: [UInt8] = folder.map { $0.isEmpty ? [] : Self.normalize($0) + [UInt8(ascii: "/")] } ?? []

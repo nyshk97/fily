@@ -97,7 +97,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             },
             contextMenu: { [weak self] entry, event, view in self?.showContextMenu(for: entry, event: event, in: view) },
             find: { [weak self] in self?.find() },
-            toggleScope: { [weak self] in self?.toggleScope() },
+            selectScope: { [weak self] s in self?.selectScope(s) },
             open: { [weak self] _ in self?.perform(.open) },
             drag: { [weak self] entry, event in self?.startDrag(entry, event: event) })
         // 背景は透かさない。面と角の丸みはSwiftUI側（PanelView）で描く
@@ -229,10 +229,17 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         Log.write("search.begin scope=\(model.scope.label)")
     }
 
-    /// 今いる場所とホーム全体を切り替える。打った語はそのまま
+    /// 範囲を1段ずつ広げる（直下 → フォルダより下 → ホーム全体 → 直下）。打った語はそのまま
     private func toggleScope() {
         guard isOpen, model.searchActive else { return }
         model.toggleScope()
+        afterScopeChange()
+    }
+
+    /// 範囲の帯のタブを押した。そのタブの範囲にする
+    private func selectScope(_ s: SearchScope) {
+        guard isOpen, model.searchActive else { return }
+        model.setScope(s)
         afterScopeChange()
     }
 
@@ -752,7 +759,8 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "searchActive": model.searchActive,
             "scope": model.name(of: model.scope),
             "localScope": model.name(of: model.localScope),
-            "scopeTabs": (model.localScope == .home ? [SearchScope.home] : [model.localScope, .home]).map { s in
+            "subtreeTotal": model.subtreeTotal ?? -1,
+            "scopeTabs": model.scopeTabs.map { s in
                 ["name": model.name(of: s), "selected": s == model.scope, "total": model.total(in: s) ?? -1] as [String: Any]
             },
             "showHidden": model.showHidden,
