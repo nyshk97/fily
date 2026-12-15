@@ -7,7 +7,7 @@ Finderの代わりに、よく使う操作だけを持つ。Finderは消さな�
 計画と決定の経緯は`docs/plans/`、見た目は`DESIGN.md`と`docs/mocks/panel-columns.html`、動作確認は`VERIFY.md`。
 
 - 表示名は`Fily`、リポジトリは`nyshk97/fily`（PUBLIC）、caskは`nyshk97/tap/fily`
-- 2026-12-15の時点で、Phase 1〜4（パネル・インデックス・渡す操作）を実装した。リリースはまだ。残りは`docs/plans/2026-12-15-1301-Fily初期実装.md`のチェックを見る
+- 2026-12-15にv0.1.0をリリースした。残っているのは、MacBookでの動作確認とホットキーの決定（`docs/plans/2026-12-15-1301-Fily初期実装.md`の「動作確認」）
 
 ## 作る理由
 
@@ -63,6 +63,9 @@ Finderの代わりに、よく使う操作だけを持つ。Finderは消さな�
 - 検索の時間はビルドの最適化で10倍以上変わる。テストとdev版も`-O`でコンパイルしている（`project.yml`）
 - dev版は、ホームを差し替えていないと実際のホームを読む。フルディスクアクセスを許可していないMacでは、検証用のホームに差し替えてから起動する（`VERIFY.md`）
 - `station`のMCPの`desktop`系のツールは、Filyのパネルからのドラッグを断る。`scripts/verify/drag.swift`を使う
+- Sparkleの署名の鍵は、miniのkeychainに置かない。`scripts/release.sh`は、keychainに鍵があるとそちらを使い、Stationの会話から叩くと許可のダイアログで止まる。miniでは`Dropbox/secrets/sparkle-ed25519-fily-private.key`で署名する（2026-12-15）
+- フルディスクアクセスの一覧には、アプリが自動では出ない。「＋」から`/Applications/Fily.app`を選んで足す
+- Brewfileでは、miniに入れない条件を付けている。miniではdev版（Fily Dev）だけを、確認のときに起動する。確認が終わったら`pkill -x "Fily Dev"`で止める
 
 ## まだ決めていないこと
 
