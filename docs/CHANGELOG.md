@@ -44,6 +44,8 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
 ### 📝 Changed
 - Finderと同じく、上にツールバーを置くように変更。左に今いる場所の名前、右に検索欄を出し、検索欄を押すか⌘Fで入力できる
 - 左の場所の一覧を、パネルの上から下まで通すように変更
