@@ -56,6 +56,13 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 
 `--show`と`--dump`と`--snapshot`は、フォーカスを取らないので、人が作業中でも使える。
 
+## 列の並び
+
+どの場所・どのフォルダの列も、新しい順（追加した日時と変更した日時の新しいほう）になる。検証用のホームは作った直後なので、あとから作ったものが上に来る。
+
+- 左のダウンロードを選んで（`--select 0,1`）`--dump` → `columns`の列1を控える。`touch`でいちばん下のファイルの変更日時を今にし、新しいファイルを1つ作ってから開き直す → 新しいファイルが先頭、`touch`したファイルがその次に来る
+- 左のhome（`--select 0,4`）の列も同じで、中身を書き換えたフォルダ（上の`Downloads`）が先頭に来る
+
 ## 検索の範囲
 
 検証用のホームに差し替えたdev版で、検証フックを渡し、`--dump`の`scope`・`showsResults`（結果の一覧を出しているか）・`filterColumn`（その場で絞り込んでいる列。なければ-1）・`homeTotal`・`scopeTabs`（範囲の帯のタブごとの名前・選択・件数）と`columns`を見る。ホームの名前は、差し替えたホームのフォルダ名（検証用のホームなら`home`）になる。列と行の番号は、そのときの`--dump`の`columns`で調べる。
@@ -72,11 +79,11 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 - その場の絞り込み: 左のダウンロードを選んで（`--select 0,1`）`--search --query png` → `showsResults`がfalse、`filterColumn`が1、`columns`の列1が`photo.png`だけ。続けて`--key escape` → 列1が4件に戻り、`photo.png`を選んだまま
 - 範囲の切り替え: 上に続けて`--search` → `showsResults`がtrueで、`scopeTabs`のhomeが選ばれる。もう一度`--search`で、同じ絞り込みに戻る
 - 選んだフォルダが範囲: 左のhome（`--select 0,4`）→ `notes`を選んだだけで（`--select 1,<notesの行>`）`--search --query md` → `scopeTabs`の先頭が`notes`で、`filterColumn`が2、`focus`が2。`--snapshot`を`--search`の前に撮ると、ツールバーの名前が`notes`になっている。語を`zzz`にして`--key escape` → `focus`が1に戻り、`notes`を選んだまま
-- ファイルを選んでいるときは、その列のフォルダ: 上の`notes`に`--key right`で入り、`README.md`を選んで（`--select 2,<README.mdの行>`）`--search --query md` → `scopeTabs`の先頭が`notes`。`--key right`で入った直後は、先頭の`deep-link`（フォルダ）が選ばれているので、そのまま`--search`すると範囲は`deep-link`になる
+- ファイルを選んでいるときは、その列のフォルダ: 上の`notes`に`--key right`で入り、`README.md`を選んで（`--select 2,<README.mdの行>`）`--search --query md` → `scopeTabs`の先頭が`notes`。`--key right`で入った直後は先頭の行が選ばれていて、それがフォルダなら、そのまま`--search`すると範囲はそのフォルダになる
 - 「最近」の例外: 検証用のホームの`Desktop`に、ファイルを1つ入れたフォルダを一時的に作る（「最近」の先頭に出る。確認のあとに消す）。`--show --search --query png` → フォルダが選ばれていても、`scopeTabs`の先頭が「最近」で、`filterColumn`が1。`--show --key right --search` → そのフォルダが範囲になる
 - フォルダより下: 左のhome（`--select 0,4`）→ `notes`を選んで（`--select 1,<notesの行>`）`--search --query md` → `scopeTabs`が`notes`（1件）・`notes/**`（2件）・`home`の3つで、`filterColumn`が2。続けて`--search` → `showsResults`がtrueで、`results`が`~/notes/README.md`と`~/notes/ideas/pricing.md`だけ。もう一度`--search`でhome、さらに`--search`で直下の絞り込みに戻る
 - フォルダより下のタブが出ない場面: 左のダウンロード（サブフォルダがない）、`notes`の中の`deep-link`（深い場所のリンク）、`proj`の中の`node_modules`を選んで`--search` → `scopeTabs`が2つのまま。「最近」も2つ、ホームは1つ
-- フォルダだけ: 左のhome（`--select 0,4`）→ `proj`を選んで（`--select 1,<projの行>`）`--search --query /` → 列2が`build`・`dist`・`node_modules`・`src`だけ（名前の順のまま。`Sample.app`と`README.md`は消える）。`--key down`で`dist`へ動く
+- フォルダだけ: 左のhome（`--select 0,4`）→ `proj`を選んで（`--select 1,<projの行>`）`--search --query /` → 列2が`build`・`dist`・`node_modules`・`src`の4つだけ（並びは列のまま。`Sample.app`と`README.md`は消える）。`--key down`で次の行へ動く
 - 場所を押してやめる: 上に続けて`--select 0,0` → `searchActive`がfalseになり、列1が「最近」の中身になる
 - 隠しファイルを切り替えても絞り込みが残る: 絞り込んだまま`--key hidden` → 読み直した中身を同じ語で絞る。確認のあとは`--key hidden`で戻す（次に開いたときも残るため）
 

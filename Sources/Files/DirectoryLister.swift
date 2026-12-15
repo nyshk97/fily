@@ -32,9 +32,9 @@ enum DirectoryLister {
         return urls.compactMap { entry(for: $0, path: (dir as NSString).appendingPathComponent($0.lastPathComponent)) }
     }
 
-    /// 列に出す一覧。Finderと同じ名前順で、フォルダとファイルを分けない
+    /// 列に出す一覧。「最近」と同じく新しい順（追加した日時と変更した日時の新しいほう）で、フォルダとファイルを分けない。件数は絞らない
     static func list(_ dir: String, showHidden: Bool = false) -> [FileEntry] {
-        entries(in: dir, showHidden: showHidden).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        RecentSort.sorted(entries(in: dir, showHidden: showHidden), limit: .max)
     }
 }
 

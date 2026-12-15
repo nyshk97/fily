@@ -209,7 +209,7 @@ final class ColumnBrowserTests: XCTestCase {
         b.select(column: 0, row: 1, loader: load) // ホーム。列1は選んでいない
         XCTAssertEqual(b.locationColumn, 1)
         b.applyFilter("m", column: 1, loader: load)
-        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md", "empty"]) // 名前の順のまま
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md", "empty"]) // 列の並びのまま
         XCTAssertEqual(b.focus, 1)
         XCTAssertEqual(b.current?.name, "memo.md")
         XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .preview(file("/h/memo.md")), .empty])
@@ -318,6 +318,15 @@ final class RecentSortTests: XCTestCase {
         let out = RecentSort.sorted(many)
         XCTAssertEqual(out.count, 200) // 250件を入れて、上限の200件で切れる
         XCTAssertEqual(out.first?.name, "f249")
+    }
+
+    /// フォルダの列は、件数を絞らずに新しい順に並べる。日時が取れないものは、名前の順でいちばん下
+    func testNoLimitForFolderColumns() {
+        let many = (0..<250).map { f("f\($0)", added: TimeInterval($0), modified: nil) } + [f("b-nodate", added: nil, modified: nil), f("a-nodate", added: nil, modified: nil)]
+        let out = RecentSort.sorted(many, limit: .max)
+        XCTAssertEqual(out.count, 252) // 252件を入れて、切れない
+        XCTAssertEqual(out.first?.name, "f249")
+        XCTAssertEqual(out.suffix(3).map(\.name), ["f0", "a-nodate", "b-nodate"])
     }
 }
 
