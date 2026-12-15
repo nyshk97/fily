@@ -44,6 +44,8 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### ✨ Added
 - 行の右クリックのメニュー（開く・Finderで表示・Quick Look・パスをコピー）
 - ⌘⇧.で、隠しファイルの表示と非表示を切り替え
