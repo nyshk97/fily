@@ -23,6 +23,7 @@ final class FilyPanel: NSPanel {
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
         panel.dataSource = quickLook
         panel.delegate = quickLook
+        Log.write("quicklook.control_begin")
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
@@ -48,7 +49,6 @@ enum CloseReason: String {
 final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     let model: PanelModel
     private let panel: FilyPanel
-    private let effect = NSVisualEffectView()
     private var hosting: NSHostingView<PanelView>?
     private var keyMonitor: Any?
     private var savedInputSource: TISInputSource?
@@ -66,6 +66,10 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     private var quickLookObserver: NSObjectProtocol?
     private var keepOpenUntil = Date.distantPast
     private var lastAction = ""
+    /// 右クリックのメニューを出している間はtrue。キー入力を失っても閉じない
+    private var menuOpen = false
+    /// 検索中に↑↓で結果を選んだ直後はtrue。このときのspaceはQuick Lookにする（文字を打つと検索欄に戻る）
+    private var resultsFocused = false
 
     init(model: PanelModel) {
         self.model = model
@@ -83,32 +87,33 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
 
-        effect.material = .popover
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.maskImage = Self.roundedMask(radius: PanelLayout.radius)
-        panel.contentView = effect
-
         let actions = PanelActions(
-            select: { [weak self] column, row in self?.model.select(column: column, row: row) },
-            selectResult: { [weak self] row in self?.model.selectResult(row) },
+            select: { [weak self] column, row in
+                self?.model.select(column: column, row: row)
+                self?.refreshQuickLook()
+            },
+            selectResult: { [weak self] row in
+                self?.model.selectResult(row)
+                self?.refreshQuickLook()
+            },
+            contextMenu: { [weak self] entry, event, view in self?.showContextMenu(for: entry, event: event, in: view) },
+            beginSearch: { [weak self] in self?.beginSearch() },
             open: { [weak self] _ in self?.perform(.open) },
             drag: { [weak self] entry, event in self?.startDrag(entry, event: event) })
+        // 背景は透かさない。面と角の丸みはSwiftUI側（PanelView）で描く
         let host = NSHostingView(rootView: PanelView(model: model, actions: actions))
-        host.translatesAutoresizingMaskIntoConstraints = true
-        host.autoresizingMask = [.width, .height]
-        host.frame = effect.bounds
-        effect.addSubview(host)
+        host.frame = NSRect(origin: .zero, size: PanelLayout.size)
+        panel.contentView = host
         hosting = host
 
         panel.onResignKey = { [weak self] in
-            guard let self, self.isOpen, !self.closing, !self.dragging, !self.quickLooking else { return }
-            // Quick Lookを閉じた直後は、一時的にキー入力を失う。取り直すので閉じない
+            guard let self, self.isOpen, !self.closing, !self.dragging, !self.quickLooking, !self.menuOpen else { return }
+            // Quick Lookやメニューを閉じた直後は、一時的にキー入力を失う。取り直すので閉じない
             if Date() < self.keepOpenUntil {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.isOpen else { return }
                     self.panel.makeKeyAndOrderFront(nil)
-                    self.focusField()
+                    self.focusInput()
                 }
                 return
             }
@@ -128,10 +133,11 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         if isOpen { close(.toggle) } else { open(anchor: NSEvent.mouseLocation) }
     }
 
-    /// `focus`がfalseのときは、キー入力も入力ソースも取らずに表示だけする（dev版の検証フック用）
+    /// `focus`がfalseのときは、キー入力を取らずに表示だけする（dev版の検証フック用）
     func open(anchor: NSPoint, focus: Bool = true) {
         guard !dragging else { return }
         model.reset()
+        resultsFocused = false
         guard let screen = NSScreen.containing(anchor) ?? NSScreen.main else { return }
         let frame = PanelPlacement.frame(size: PanelLayout.size, anchor: anchor, visible: screen.visibleFrame)
         panel.setFrame(frame, display: true)
@@ -143,13 +149,12 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             self.model.reload()
         }
         if focus {
-            if savedInputSource == nil { savedInputSource = InputSource.current() }
-            InputSource.selectABC()
             panel.makeKeyAndOrderFront(nil)
-            focusField()
+            focusInput()
         } else {
             panel.orderFrontRegardless()
         }
+        panel.invalidateShadow()
         Log.write("panel.shown focus=\(focus) anchor=\(Int(anchor.x)),\(Int(anchor.y)) frame=\(Int(frame.minX)),\(Int(frame.minY)) front=\(Self.frontID())")
     }
 
@@ -163,41 +168,62 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         dragging = false
         watcher?.stop()
         watcher = nil
-        if let s = savedInputSource {
-            InputSource.select(s)
-            savedInputSource = nil
-        }
+        restoreInputSource()
         Log.write("panel.closed reason=\(reason.rawValue) front=\(Self.frontID())")
     }
 
-    private func focusField() {
-        if let field = SearchField.Field.current { panel.makeFirstResponder(field) }
-        // 開いた直後はキー入力を受ける状態になりきらないことがあるので、次のループでもう一度行う
+    /// キー入力の受け先を決める。検索欄を出しているときは検索欄、出していないときはパネルの中身
+    private func focusInput() {
+        func apply() {
+            if model.searchActive, let field = SearchField.Field.current {
+                if field.currentEditor() == nil { panel.makeFirstResponder(field) }
+            } else if !model.searchActive, panel.firstResponder !== hosting {
+                panel.makeFirstResponder(hosting)
+            }
+        }
+        apply()
+        // 開いた直後や検索欄を出した直後は、次のループでもう一度行う（検索欄はSwiftUIの更新のあとにできる）
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isOpen, !self.dragging else { return }
-            if !self.panel.isKeyWindow { self.panel.makeKeyAndOrderFront(nil) }
-            guard let field = SearchField.Field.current else {
-                Log.write("panel.focus_failed no_field")
-                return
-            }
-            if field.currentEditor() == nil { self.panel.makeFirstResponder(field) }
+            if !self.panel.isKeyWindow, !self.quickLooking { self.panel.makeKeyAndOrderFront(nil) }
+            apply()
+        }
+    }
+
+    // MARK: - 検索
+
+    /// 検索欄を出す（虫眼鏡か⌘F）。入力ソースをABCに切り替え、検索をやめるか閉じると戻す
+    func beginSearch() {
+        guard isOpen else { return }
+        if !model.searchActive {
+            if savedInputSource == nil { savedInputSource = InputSource.current() }
+            InputSource.selectABC()
+            model.beginSearch()
+        }
+        resultsFocused = false
+        if !panel.isKeyWindow { panel.makeKeyAndOrderFront(nil) }
+        focusInput()
+        Log.write("search.begin")
+    }
+
+    private func endSearch() {
+        model.endSearch()
+        resultsFocused = false
+        restoreInputSource()
+        focusInput()
+        refreshQuickLook()
+        Log.write("search.end")
+    }
+
+    private func restoreInputSource() {
+        if let s = savedInputSource {
+            InputSource.select(s)
+            savedInputSource = nil
         }
     }
 
     private static func frontID() -> String {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
-    }
-
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let d = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
     }
 
     // MARK: - キー
@@ -213,66 +239,67 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     private func handleKey(_ event: NSEvent) -> Bool {
         if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if quickLooking {
-            // Quick Lookを出している間は、Escと⌘Yで閉じ、↑↓で中身を切り替える。ほかの操作はそのまま通す
-            switch Int(event.keyCode) {
-            case kVK_Escape:
-                toggleQuickLook()
-                return true
-            case kVK_DownArrow, kVK_UpArrow:
-                model.moveVertical(Int(event.keyCode) == kVK_DownArrow ? 1 : -1)
-                QLPreviewPanel.shared()?.reloadData()
-                return true
-            default:
-                break
-            }
-        }
+        let searching = model.searchActive
         switch Int(event.keyCode) {
         case kVK_Escape:
-            close(.escape)
+            // Quick Look → 検索 → パネル、の順に閉じる
+            if quickLooking { toggleQuickLook() } else if searching { endSearch() } else { close(.escape) }
             return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if flags.isEmpty { perform(.paste); return true }
             if flags == .command { perform(.open); return true }
             return false
-        case kVK_ANSI_C:
-            guard flags == [.command, .shift] else { return false }
-            perform(.copyPath)
-            return true
-        case kVK_ANSI_Y:
-            guard flags == .command else { return false }
+        case kVK_Space where flags.isEmpty:
+            // Finderと同じく、spaceでQuick Lookを出し入れする。検索欄に打っている間は、語の区切りの空白にする
+            if searching, !resultsFocused, !quickLooking { return false }
             perform(.quickLook)
             return true
-        case kVK_ANSI_R:
-            guard flags == .command else { return false }
+        case kVK_ANSI_Y where flags == .command:
+            perform(.quickLook)
+            return true
+        case kVK_ANSI_F where flags == .command:
+            beginSearch()
+            return true
+        case kVK_ANSI_Period where flags == [.command, .shift]:
+            model.toggleHidden()
+            refreshQuickLook()
+            Log.write("hidden.toggled show=\(model.showHidden ? 1 : 0)")
+            return true
+        case kVK_ANSI_R where flags == .command:
             perform(.reveal)
             return true
-        case kVK_DownArrow:
-            model.moveVertical(1)
+        case kVK_DownArrow, kVK_UpArrow:
+            moveSelection(Int(event.keyCode) == kVK_DownArrow ? 1 : -1)
             return true
-        case kVK_UpArrow:
-            model.moveVertical(-1)
+        case kVK_ANSI_N where flags == .control, kVK_ANSI_J where flags == .control:
+            moveSelection(1)
             return true
-        case kVK_ANSI_N, kVK_ANSI_J:
-            guard flags == .control else { return false }
-            model.moveVertical(1)
+        case kVK_ANSI_P where flags == .control, kVK_ANSI_K where flags == .control:
+            moveSelection(-1)
             return true
-        case kVK_ANSI_P, kVK_ANSI_K:
-            guard flags == .control else { return false }
-            model.moveVertical(-1)
-            return true
-        case kVK_RightArrow:
-            // 検索欄に文字があるときは、検索欄のカーソルを動かす
-            guard flags.isEmpty, !model.isSearching, model.query.isEmpty else { return false }
+        case kVK_RightArrow where flags.isEmpty && !searching:
             model.moveRight()
+            refreshQuickLook()
             return true
-        case kVK_LeftArrow:
-            guard flags.isEmpty, !model.isSearching, model.query.isEmpty else { return false }
+        case kVK_LeftArrow where flags.isEmpty && !searching:
             model.moveLeft()
+            refreshQuickLook()
             return true
         default:
-            return false
+            if searching {
+                // 文字は検索欄へ。打ち始めたら、spaceは空白に戻す
+                resultsFocused = false
+                return false
+            }
+            // 検索欄を出していないときは、使わないキーを捨てる（警告音を鳴らさない）。⌘付きはそのまま通す
+            return !flags.contains(.command)
         }
+    }
+
+    private func moveSelection(_ delta: Int) {
+        model.moveVertical(delta)
+        if model.searchActive { resultsFocused = true }
+        refreshQuickLook()
     }
 
     // MARK: - 渡す操作
@@ -308,13 +335,79 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         }
     }
 
+    // MARK: - 右クリックのメニュー
+
+    private func showContextMenu(for entry: FileEntry, event: NSEvent, in view: NSView) {
+        guard isOpen, !dragging, !entry.isPlace else { return }
+        let menu = NSMenu()
+        for (title, action) in [("開く", Action.open), ("Finderで表示", .reveal), ("Quick Look", .quickLook)] {
+            let item = NSMenuItem(title: title, action: #selector(menuAction(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = action.rawValue
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let copy = NSMenuItem(title: "パスをコピー", action: #selector(menuAction(_:)), keyEquivalent: "")
+        copy.target = self
+        copy.representedObject = Action.copyPath.rawValue
+        menu.addItem(copy)
+        Log.write("menu.shown name=\(entry.name)")
+        menuOpen = true
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        menuOpen = false
+        // メニューを閉じた直後は、一時的にキー入力を失うことがある
+        keepOpenUntil = Date().addingTimeInterval(0.6)
+        if isOpen, !quickLooking {
+            panel.makeKeyAndOrderFront(nil)
+            focusInput()
+        }
+    }
+
+    @objc private func menuAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let action = Action(rawValue: raw) else { return }
+        perform(action)
+    }
+
     // MARK: - Quick Look
+
+    /// 選択が変わったら、出しているQuick Lookの中身も変える
+    private func refreshQuickLook() {
+        guard quickLooking else { return }
+        QLPreviewPanel.shared()?.reloadData()
+    }
+
+    /// プレビューの列のサムネイルの位置（画面座標）。Quick Lookが、ここから広がってここへ戻る。出していなければ`.zero`
+    private func previewFrameOnScreen() -> NSRect {
+        let f = panel.frame
+        let top = (model.searchActive ? PanelLayout.searchHeight + 1 : 0) + 12
+        let area = PanelLayout.size.width - PanelLayout.sidebarWidth - 1
+        let paneWidth = (area - CGFloat(PanelLayout.paneCount - 1)) / CGFloat(PanelLayout.paneCount)
+        var x: CGFloat
+        if model.isSearching {
+            guard model.current != nil else { return .zero }
+            x = f.maxX - paneWidth
+        } else {
+            let panes = model.browser.panes(count: PanelLayout.paneCount, skipPlaces: true)
+            guard let i = panes.firstIndex(where: { if case .preview = $0 { return true } else { return false } }) else { return .zero }
+            x = f.minX + PanelLayout.sidebarWidth + 1 + CGFloat(i) * (paneWidth + 1)
+        }
+        x += 12
+        let w = paneWidth - 24, h = w / 1.5
+        return NSRect(x: x, y: f.maxY - top - h, width: w, height: h)
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, sourceFrameOnScreenFor item: QLPreviewItem!) -> NSRect {
+        previewFrameOnScreen()
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, transitionImageFor item: QLPreviewItem!, contentRect: UnsafeMutablePointer<NSRect>!) -> Any! {
+        model.current.flatMap { model.thumbnails.image(for: $0) }
+    }
 
     private func toggleQuickLook() {
         guard let ql = QLPreviewPanel.shared() else { return }
         if quickLooking {
             keepOpenUntil = Date().addingTimeInterval(0.6)
-            ql.orderOut(nil)
             endQuickLook(restoreFocus: true)
             return
         }
@@ -328,9 +421,15 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         // Quick Lookのパネルは、アクティブでないアプリではキー入力を受けられない。そのまま出すと、キー入力が前面のアプリへ流れる。
         // 表示だけさせて、キー入力はFilyのパネルが受け続け、↑↓・⌘Y・Escを自分で処理する
         ql.orderFrontRegardless()
-        ql.reloadData()
         panel.makeKey()
-        focusField()
+        focusInput()
+        // 中身の持ち主を探し直させる。検索欄を出していないときは、これをしないとFilyのパネルに問い合わせが来ない
+        ql.updateController()
+        if ql.currentController == nil {
+            ql.dataSource = self
+            ql.delegate = self
+        }
+        ql.reloadData()
         Log.write("quicklook.shown visible=\(ql.isVisible ? 1 : 0) panel_key=\(panel.isKeyWindow ? 1 : 0)")
     }
 
@@ -339,42 +438,25 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         quickLooking = false
         if let o = quickLookObserver { NotificationCenter.default.removeObserver(o) }
         quickLookObserver = nil
-        if QLPreviewPanel.sharedPreviewPanelExists(), let ql = QLPreviewPanel.shared(), ql.isVisible { ql.orderOut(nil) }
+        // `orderOut`では画面に残ることがあるので、`close`で閉じる
+        if QLPreviewPanel.sharedPreviewPanelExists(), let ql = QLPreviewPanel.shared(), ql.isVisible { ql.close() }
         Log.write("quicklook.closed")
         if restoreFocus, isOpen {
             keepOpenUntil = Date().addingTimeInterval(0.6)
+            focusInput()
             panel.makeKeyAndOrderFront(nil)
-            focusField()
+            focusInput()
         }
     }
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
-        model.current.map { $0.isPlace ? 0 : 1 } ?? 0
+        let n = model.current.map { $0.isPlace ? 0 : 1 } ?? 0
+        Log.write("quicklook.items n=\(n) name=\(model.current?.name ?? "-")")
+        return n
     }
 
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
         URL(fileURLWithPath: model.current?.path ?? "") as NSURL
-    }
-
-    /// Quick Lookがキー入力を受けている間のキー。⌘Yで閉じ、↑↓で選択を動かす
-    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
-        guard event.type == .keyDown else { return false }
-        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        switch Int(event.keyCode) {
-        case kVK_ANSI_Y where flags == .command:
-            toggleQuickLook()
-            return true
-        case kVK_DownArrow:
-            model.moveVertical(1)
-            panel.reloadData()
-            return true
-        case kVK_UpArrow:
-            model.moveVertical(-1)
-            panel.reloadData()
-            return true
-        default:
-            return false
-        }
     }
 
     // MARK: - 掴んで落とす
@@ -399,7 +481,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     /// 落とし損ねたとき。同じ場所・同じ選択のまま戻す
     private func restoreAfterDrag() {
         panel.makeKeyAndOrderFront(nil)
-        focusField()
+        focusInput()
     }
 
     /// 持ち出しはコピーに限る（Finderで同じボリュームへ落とすと、デフォルトでは移動になるため）
@@ -424,7 +506,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
 
     #if DEBUG
     /// `--open [x,y]`（ホットキーと同じ処理。座標はAppKitの画面座標）/ `--show [x,y]`（キー入力を取らずに表示だけ）/
-    /// `--hide` / `--key down|up|left|right|escape` / `--action paste|open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
+    /// `--hide` / `--key down|up|left|right|escape|space|hidden` / `--search` / `--action paste|open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
     /// `--dump <json>` / `--snapshot <png>`
     func runHookCommands(_ args: [String]) {
         var queue = args
@@ -450,12 +532,19 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 next()
             case "--key":
                 let k = queue.isEmpty ? "" : queue.removeFirst()
+                // 実際のキーと同じ処理を通す
                 switch k {
-                case "down": model.moveVertical(1)
-                case "up": model.moveVertical(-1)
-                case "right": model.moveRight()
-                case "left": model.moveLeft()
-                case "escape": close(.escape)
+                case "down": moveSelection(1)
+                case "up": moveSelection(-1)
+                case "right": if !model.searchActive { model.moveRight(); refreshQuickLook() }
+                case "left": if !model.searchActive { model.moveLeft(); refreshQuickLook() }
+                case "escape":
+                    if quickLooking { toggleQuickLook() } else if model.searchActive { endSearch() } else { close(.escape) }
+                case "space":
+                    if !(model.searchActive && !resultsFocused && !quickLooking) { perform(.quickLook) }
+                case "hidden":
+                    model.toggleHidden()
+                    refreshQuickLook()
                 default: Log.write("hook.unknown_key \(k)")
                 }
                 next()
@@ -483,7 +572,13 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 let path = queue.isEmpty ? "/tmp/fily-index.txt" : queue.removeFirst()
                 try? model.index.index.allPaths().sorted().joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
                 next()
+            case "--search":
+                // 虫眼鏡・⌘Fと同じ
+                beginSearch()
+                next()
             case "--query":
+                // 検索欄を出して、語を入れる
+                if !model.searchActive { beginSearch() }
                 model.query = queue.isEmpty ? "" : queue.removeFirst()
                 next()
             case "--dump":
@@ -522,7 +617,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             switch pane {
             case .column(let c):
                 let rows: [[Int]] = browser.columns[c].entries.indices.prefix(11).map { r in
-                    let yFromTop = PanelLayout.searchHeight + 1 + PanelLayout.panePadding + CGFloat(r) * PanelLayout.rowHeight + PanelLayout.rowHeight / 2
+                    let yFromTop = (model.searchActive ? PanelLayout.searchHeight + 1 : 0) + PanelLayout.panePadding + CGFloat(r) * PanelLayout.rowHeight + PanelLayout.rowHeight / 2
                     return [Int(x0 + paneWidth / 2), Int(primaryHeight - (f.maxY - yFromTop))]
                 }
                 paneInfo.append(["kind": "column", "column": c, "rowCenters": rows])
@@ -568,6 +663,10 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "current": model.current?.path ?? "",
             "pathBar": model.current.map { $0.isPlace ? [$0.name] : HomePath.components($0.path, home: Env.home) } ?? [],
             "fieldIsFirstResponder": SearchField.Field.current?.currentEditor() != nil,
+            "searchActive": model.searchActive,
+            "showHidden": model.showHidden,
+            "resultsFocused": resultsFocused,
+            "previewFrame": { let r = previewFrameOnScreen(); return [Int(r.minX), Int(r.minY), Int(r.width), Int(r.height)] }(),
             "version": Env.version,
         ]
         do {

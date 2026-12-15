@@ -18,6 +18,9 @@ enum PanelLayout {
 struct PanelActions {
     let select: (_ column: Int, _ row: Int) -> Void
     let selectResult: (_ row: Int) -> Void
+    /// 右クリックのメニューを出す。行はもう選んである
+    let contextMenu: (FileEntry, NSEvent, NSView) -> Void
+    let beginSearch: () -> Void
     let open: (FileEntry) -> Void
     let drag: (FileEntry, NSEvent) -> Void
 }
@@ -29,13 +32,16 @@ struct PanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                SearchField(text: $model.query, placeholder: "名前かパスで絞り込む")
+            // 検索欄は、虫眼鏡か⌘Fで出したときだけ
+            if model.searchActive {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    SearchField(text: $model.query, placeholder: "名前かパスで絞り込む")
+                }
+                .padding(.horizontal, 12)
+                .frame(height: PanelLayout.searchHeight)
+                Divider()
             }
-            .padding(.horizontal, 12)
-            .frame(height: PanelLayout.searchHeight)
-            Divider()
             HStack(spacing: 0) {
                 sidebar
                 Divider()
@@ -55,6 +61,10 @@ struct PanelView: View {
             footer
         }
         .frame(width: PanelLayout.size.width, height: PanelLayout.size.height)
+        // 背景は透かさない。ライトとダークはシステムに合わせる
+        .background(Color(nsColor: .windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: PanelLayout.radius))
+        .overlay(RoundedRectangle(cornerRadius: PanelLayout.radius).strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
     }
 
     // MARK: - 場所
@@ -66,7 +76,7 @@ struct PanelView: View {
             if let places = model.browser.columns.first {
                 ForEach(Array(places.entries.enumerated()), id: \.element.id) { row, entry in
                     EntryRow(entry: entry, state: rowState(column: 0, row: row), trailing: nil, showsChevron: false)
-                        .overlay(RowMouseArea(onDown: { actions.select(0, row) }, onDoubleClick: {}, onDrag: { _ in }))
+                        .overlay(RowMouseArea(onDown: { actions.select(0, row) }, onDoubleClick: {}, onDrag: { _ in }, onRightDown: { _, _ in }))
                 }
             }
             Spacer(minLength: 0)
@@ -106,7 +116,11 @@ struct PanelView: View {
                                  showsChevron: entry.isContainer)
                             .overlay(RowMouseArea(onDown: { actions.select(index, row) },
                                                   onDoubleClick: { actions.open(entry) },
-                                                  onDrag: { actions.drag(entry, $0) }))
+                                                  onDrag: { actions.drag(entry, $0) },
+                                                  onRightDown: { event, view in
+                                                      actions.select(index, row)
+                                                      actions.contextMenu(entry, event, view)
+                                                  }))
                             .id(entry.id)
                     }
                 }
@@ -137,7 +151,11 @@ struct PanelView: View {
                         ResultRow(entry: entry, tokens: tokens, selected: row == model.resultSelection)
                             .overlay(RowMouseArea(onDown: { actions.selectResult(row) },
                                                   onDoubleClick: { actions.open(entry) },
-                                                  onDrag: { actions.drag(entry, $0) }))
+                                                  onDrag: { actions.drag(entry, $0) },
+                                                  onRightDown: { event, view in
+                                                      actions.selectResult(row)
+                                                      actions.contextMenu(entry, event, view)
+                                                  }))
                             .id(entry.id)
                     }
                 }
@@ -162,7 +180,8 @@ struct PanelView: View {
 
     private func rowState(column: Int, row: Int) -> EntryRow.State {
         guard model.browser.columns[column].selection == row else { return .plain }
-        return model.browser.focus == column ? .focused : .selected
+        // 検索中は、キー操作の対象が検索結果なので、場所の行は青くしない
+        return model.browser.focus == column && !model.isSearching ? .focused : .selected
     }
 
     // MARK: - パスと案内
@@ -209,11 +228,18 @@ struct PanelView: View {
         HStack(spacing: 12) {
             hint("↩", "貼る")
             hint("⌘↩", "開く")
-            hint("⌘⇧C", "パス")
-            hint("⌘Y", "Quick Look")
-            hint("→", "入る")
-            hint("←", "戻る")
+            hint("space", "Quick Look")
             Spacer(minLength: 0)
+            // 検索は、ここを押すか⌘Fで出す
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass")
+                Text("⌘F")
+            }
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(model.searchActive ? 0.18 : 0.08)))
+            .contentShape(Rectangle())
+            .onTapGesture { actions.beginSearch() }
+            .help("名前かパスで絞り込む（⌘F）")
             Text(Env.versionLabel)
         }
         .font(.system(size: 11))
@@ -256,6 +282,8 @@ struct EntryRow: View {
         }
         .font(.system(size: 13))
         .foregroundStyle(state == .focused ? Color.white : Color.primary)
+        // 隠しファイルは、Finderと同じく薄く出す
+        .opacity(entry.isHidden && state != .focused ? 0.5 : 1)
         .padding(.horizontal, 8)
         .frame(height: PanelLayout.rowHeight)
         .background(RoundedRectangle(cornerRadius: 6).fill(background))
@@ -377,6 +405,7 @@ struct RowMouseArea: NSViewRepresentable {
     let onDown: () -> Void
     let onDoubleClick: () -> Void
     let onDrag: (NSEvent) -> Void
+    let onRightDown: (NSEvent, NSView) -> Void
 
     func makeNSView(context: Context) -> MouseView {
         let v = MouseView()
@@ -390,17 +419,29 @@ struct RowMouseArea: NSViewRepresentable {
         v.onDown = onDown
         v.onDoubleClick = onDoubleClick
         v.onDrag = onDrag
+        v.onRightDown = onRightDown
     }
 
     final class MouseView: NSView {
         var onDown: (() -> Void)?
         var onDoubleClick: (() -> Void)?
         var onDrag: ((NSEvent) -> Void)?
+        var onRightDown: ((NSEvent, NSView) -> Void)?
         private var downPoint: NSPoint?
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+        override func rightMouseDown(with event: NSEvent) {
+            onRightDown?(event, self)
+        }
+
         override func mouseDown(with event: NSEvent) {
+            // controlを押しながらのクリックは、右クリックと同じ
+            if event.modifierFlags.contains(.control) {
+                downPoint = nil
+                onRightDown?(event, self)
+                return
+            }
             if event.clickCount == 2 {
                 downPoint = nil
                 onDoubleClick?()

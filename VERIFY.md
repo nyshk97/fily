@@ -43,9 +43,10 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 | `--open [x,y]` | ホットキーと同じ処理で開く。キー入力を取る。座標はAppKitの画面座標 |
 | `--show [x,y]` | キー入力も入力ソースも取らずに、表示だけする |
 | `--hide` | 閉じる |
-| `--key down\|up\|left\|right\|escape` | 選択を動かす |
+| `--key down\|up\|left\|right\|escape\|space\|hidden` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.と同じ |
+| `--search` | 検索欄を出す（虫眼鏡・⌘Fと同じ） |
 | `--select <列>,<行>` | クリックと同じ選び方をする。列0が場所の一覧 |
-| `--query <文字列>` | 検索欄に入れる。結果は別のスレッドで出るので、続けて`--dump`する |
+| `--query <文字列>` | 検索欄を出して、語を入れる。結果は別のスレッドで出るので、続けて`--dump`する |
 | `--action paste\|open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に貼る・開く |
 | `--reload` | 列の中身を読み直す |
 | `--appearance light\|dark\|system` | パネルの見た目を切り替える |
@@ -71,9 +72,22 @@ swiftc -O scripts/verify/drag.swift -o /tmp/fily-drag
 - 判定は、ログの`drag.ended operation=`で行う。1なら落ちて`panel.closed reason=dropped`、0なら`panel.restored_after_drag`
 - 落とす先は、全画面にしたテキストエディットのリッチテキストの書類が使える。実行する前に`ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}'`で、人が画面を触っていないことを確認する
 
+## 右クリック
+
+行の右クリックのメニューも、`desktop`系のツールでは出せない。合成した右クリックを送るツールを使う。
+
+```sh
+swiftc -O scripts/verify/rightclick.swift -o /tmp/fily-rightclick
+/tmp/fily-rightclick <x> <y> "Fily Dev"
+```
+
+出たかどうかは、ログの`menu.shown`で分かる。メニューの項目は、`desktop`系のツールの`key`で`Down`と`Enter`を送って選べる。
+
 ## キー入力
 
-`desktop`系のツールの`key`と`type`は、前面のアプリを指定すれば、キー入力を受けているFilyのパネルに届く。↑↓・←→・⌘Y・⌘⇧C・ホットキー（dev版は⌥⇧Space）を確認できる。
+`desktop`系のツールの`key`と`type`は、前面のアプリを指定すれば、キー入力を受けているFilyのパネルに届く。↑↓・←→・space・⌘F・⌘⇧.・ホットキー（dev版は⌥⇧Space）を確認できる。
+
+Quick Lookを閉じたあとは、`--dump`の`quickLookVisible`がfalseになっていることまで見る。ログの`quicklook.closed`だけでは、ウィンドウが画面に残っていても気づけない。
 
 ## 人が確認するもの
 

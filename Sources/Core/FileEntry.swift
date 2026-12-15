@@ -14,6 +14,8 @@ struct FileEntry: Equatable, Identifiable {
     let kind: Kind
     var added: Date?
     var modified: Date?
+    /// 隠しファイルか（表示を切り替えたときに、薄く出す）
+    var isHidden = false
 
     var id: String { path }
     var isPlace: Bool { if case .place = kind { return true } else { return false } }

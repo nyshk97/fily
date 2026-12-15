@@ -16,7 +16,10 @@ func topOwner(at p: CGPoint) -> String {
     for w in list {
         guard let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
         let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-        if r.contains(p) { return w[kCGWindowOwnerName as String] as? String ?? "?" }
+        // DockとWindow Serverは、画面全体に透明なウィンドウを重ねることがあるので、数えない
+        let owner = w[kCGWindowOwnerName as String] as? String ?? "?"
+        if owner == "Dock" || owner == "Window Server" { continue }
+        if r.contains(p) { return owner }
     }
     return "-"
 }

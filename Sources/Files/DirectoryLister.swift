@@ -3,7 +3,7 @@ import Foundation
 /// フォルダの中身を読む
 enum DirectoryLister {
     private static let keys: Set<URLResourceKey> = [
-        .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .addedToDirectoryDateKey, .contentModificationDateKey,
+        .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isHiddenKey, .addedToDirectoryDateKey, .contentModificationDateKey,
     ]
 
     /// 1件分。`url`は実際に読む場所、`path`は一覧に出すパス（リンクをたどってきたときは、リンクの側のパス）。
@@ -21,20 +21,20 @@ enum DirectoryLister {
             isPackage = t.isPackage ?? false
         }
         return FileEntry(path: path, name: url.lastPathComponent, kind: isDirectory && !isPackage ? .folder : .file,
-                         added: v.addedToDirectoryDate, modified: v.contentModificationDate)
+                         added: v.addedToDirectoryDate, modified: v.contentModificationDate, isHidden: v.isHidden ?? false)
     }
 
-    /// 直下の一覧（並べ替えない）。隠しファイルは入れない。
+    /// 直下の一覧（並べ替えない）。`showHidden`がfalseなら、隠しファイルは入れない。
     /// `dir`がシンボリックリンクのときは、リンク先を読んで、パスは`dir`の下のものとして返す
-    static func entries(in dir: String) -> [FileEntry] {
+    static func entries(in dir: String, showHidden: Bool = false) -> [FileEntry] {
         let real = URL(fileURLWithPath: dir, isDirectory: true).resolvingSymlinksInPath()
-        let urls = (try? FileManager.default.contentsOfDirectory(at: real, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+        let urls = (try? FileManager.default.contentsOfDirectory(at: real, includingPropertiesForKeys: Array(keys), options: showHidden ? [] : [.skipsHiddenFiles])) ?? []
         return urls.compactMap { entry(for: $0, path: (dir as NSString).appendingPathComponent($0.lastPathComponent)) }
     }
 
     /// 列に出す一覧。Finderと同じ名前順で、フォルダとファイルを分けない
-    static func list(_ dir: String) -> [FileEntry] {
-        entries(in: dir).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    static func list(_ dir: String, showHidden: Bool = false) -> [FileEntry] {
+        entries(in: dir, showHidden: showHidden).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }
 
@@ -64,12 +64,12 @@ enum Places {
         return out
     }
 
-    /// 列に出す中身
-    static func load(_ entry: FileEntry) -> [FileEntry] {
-        entry.path == recentPath ? recents() : DirectoryLister.list(entry.path)
+    /// 列に出す中身。「最近」には、隠しファイルを出さない（`.DS_Store`などが上に来るため）
+    static func load(_ entry: FileEntry, showHidden: Bool) -> [FileEntry] {
+        entry.path == recentPath ? recents() : DirectoryLister.list(entry.path, showHidden: showHidden)
     }
 
     static func recents() -> [FileEntry] {
-        RecentSort.sorted(recentDirs.flatMap(DirectoryLister.entries(in:)))
+        RecentSort.sorted(recentDirs.flatMap { DirectoryLister.entries(in: $0) })
     }
 }

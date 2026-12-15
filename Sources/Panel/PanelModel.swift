@@ -7,6 +7,10 @@ final class PanelModel: ObservableObject {
         didSet { if query != oldValue { runSearch() } }
     }
     @Published private(set) var browser = ColumnBrowser()
+    /// 検索欄を出しているか。虫眼鏡か⌘Fで出し、Escで戻す
+    @Published private(set) var searchActive = false
+    /// 隠しファイルを列に出すか（⌘⇧.で切り替える。次に開いたときも同じ）
+    @Published private(set) var showHidden = UserDefaults.standard.bool(forKey: "showHidden")
     /// 検索結果（上から200件）
     @Published private(set) var results: [FileEntry] = []
     @Published private(set) var resultTotal = 0
@@ -27,7 +31,9 @@ final class PanelModel: ObservableObject {
     }
 
     /// 検索欄に語があるか。あるときは、列の代わりに検索結果を出す
-    var isSearching: Bool { !FileIndex.tokens(query).isEmpty }
+    var isSearching: Bool { searchActive && !FileIndex.tokens(query).isEmpty }
+
+    private func load(_ entry: FileEntry) -> [FileEntry] { Places.load(entry, showHidden: showHidden) }
 
     /// 選んでいるもの
     var current: FileEntry? {
@@ -37,12 +43,27 @@ final class PanelModel: ObservableObject {
     /// 列1が「最近」の一覧か（経過時間を出すかどうかに使う）
     var showsRecents: Bool { browser.columns.first?.selected?.path == Places.recentPath }
 
-    /// 開くたびに呼ぶ。検索欄を空にして、「最近」のいちばん新しいものを選ぶ
+    /// 開くたびに呼ぶ。検索をやめて、「最近」のいちばん新しいものを選ぶ
     func reset() {
         now = Date()
         notice = Permissions.hasFullDiskAccess ? nil : "フルディスクアクセスがないので、読めないフォルダがあります。メニューバーのFilyから許可できます"
+        searchActive = false
         query = ""
-        browser.reset(places: Places.all(), loader: Places.load)
+        browser.reset(places: Places.all(), loader: load)
+    }
+
+    func beginSearch() { searchActive = true }
+
+    /// 検索をやめて、打つ前にいた場所に戻る
+    func endSearch() {
+        searchActive = false
+        query = ""
+    }
+
+    func toggleHidden() {
+        showHidden.toggle()
+        UserDefaults.standard.set(showHidden, forKey: "showHidden")
+        reload()
     }
 
     func moveVertical(_ delta: Int) {
@@ -50,19 +71,19 @@ final class PanelModel: ObservableObject {
             guard !results.isEmpty else { return }
             resultSelection = max(0, min(results.count - 1, resultSelection + delta))
         } else {
-            browser.moveVertical(delta, loader: Places.load)
+            browser.moveVertical(delta, loader: load)
         }
     }
 
-    func moveRight() { browser.moveRight(loader: Places.load) }
+    func moveRight() { browser.moveRight(loader: load) }
     func moveLeft() { browser.moveLeft() }
-    func select(column: Int, row: Int) { browser.select(column: column, row: row, loader: Places.load) }
+    func select(column: Int, row: Int) { browser.select(column: column, row: row, loader: load) }
     func selectResult(_ row: Int) { if results.indices.contains(row) { resultSelection = row } }
 
     /// フォルダの中身を読み直す（ファイルが増減したとき）
     func reload() {
         now = Date()
-        browser.reload(loader: Places.load)
+        browser.reload(loader: load)
     }
 
     // MARK: - 検索
