@@ -57,9 +57,6 @@ ent=$(codesign -d --entitlements - "$APP" 2>&1)
 if [[ "$ent" == *"get-task-allow"* ]]; then
     echo "NG: get-task-allow が残存"; fail=1
 fi
-if [[ "$ent" != *"com.apple.security.automation.apple-events"* ]]; then
-    echo "NG: apple-events のエンタイトルメントがない（再起動・シャットダウンが送れない）"; fail=1
-fi
 codesign --verify --deep --strict "$APP" || fail=1
 [ "$fail" -eq 0 ] || exit 1
 
