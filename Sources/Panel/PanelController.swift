@@ -90,10 +90,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         panel.isReleasedWhenClosed = false
 
         let actions = PanelActions(
-            select: { [weak self] column, row in
-                self?.model.select(column: column, row: row)
-                self?.refreshQuickLook()
-            },
+            select: { [weak self] column, row in self?.select(column: column, row: row) },
             selectResult: { [weak self] row in
                 self?.model.selectResult(row)
                 self?.refreshQuickLook()
@@ -101,7 +98,6 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             contextMenu: { [weak self] entry, event, view in self?.showContextMenu(for: entry, event: event, in: view) },
             find: { [weak self] in self?.find() },
             toggleScope: { [weak self] in self?.toggleScope() },
-            widenScope: { [weak self] in self?.widenScope() },
             open: { [weak self] _ in self?.perform(.open) },
             drag: { [weak self] entry, event in self?.startDrag(entry, event: event) })
         // 背景は透かさない。面と角の丸みはSwiftUI側（PanelView）で描く
@@ -205,6 +201,13 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         }
     }
 
+    /// 行を押して選ぶ。検索中に今いる場所より左（場所の一覧など）を押したら、別の場所へ移るので検索をやめる
+    private func select(column: Int, row: Int) {
+        if model.endsSearchOnSelect(column: column) { endSearch() }
+        model.select(column: column, row: row)
+        refreshQuickLook()
+    }
+
     // MARK: - 検索
 
     /// ⌘Fと虫眼鏡。検索欄を出していなければ出し、出していれば範囲を切り替える
@@ -233,7 +236,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         afterScopeChange()
     }
 
-    /// ホーム全体に広げる（欄が空のときのBackspace・チップの×）
+    /// ホーム全体に広げる（欄が空のときのBackspace）
     private func widenScope() {
         guard isOpen, model.searchActive, model.scope != .home else { return }
         model.widenScope()
@@ -304,7 +307,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             find()
             return true
         case kVK_Delete where flags.isEmpty && searching && model.query.isEmpty && model.scope != .home:
-            // 欄が空のときのBackspaceは、範囲のチップを外してホーム全体に広げる
+            // 欄が空のときのBackspaceは、ホーム全体に広げる
             widenScope()
             return true
         case kVK_ANSI_Period where flags == [.command, .shift]:
@@ -423,11 +426,11 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     /// プレビューの列のサムネイルの位置（画面座標）。Quick Lookが、ここから広がってここへ戻る。出していなければ`.zero`
     private func previewFrameOnScreen() -> NSRect {
         let f = panel.frame
-        let top = PanelLayout.toolbarHeight + 1 + 12
+        let top = PanelLayout.contentTop(searchActive: model.searchActive) + 12
         let area = PanelLayout.size.width - PanelLayout.sidebarWidth - 1
         let paneWidth = (area - CGFloat(PanelLayout.paneCount - 1)) / CGFloat(PanelLayout.paneCount)
         var x: CGFloat
-        if model.isSearching {
+        if model.showsResults {
             guard model.current != nil else { return .zero }
             x = f.maxX - paneWidth
         } else {
@@ -633,7 +636,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             case "--select":
                 if let p = queue.first.flatMap({ Self.parsePoint($0) }) {
                     queue.removeFirst()
-                    model.select(column: Int(p.x), row: Int(p.y))
+                    select(column: Int(p.x), row: Int(p.y))
                 }
                 next()
             case "--reload":
@@ -699,7 +702,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             switch pane {
             case .column(let c):
                 let rows: [[Int]] = browser.columns[c].entries.indices.prefix(11).map { r in
-                    let yFromTop = PanelLayout.toolbarHeight + 1 + PanelLayout.panePadding + CGFloat(r) * PanelLayout.rowHeight + PanelLayout.rowHeight / 2
+                    let yFromTop = PanelLayout.contentTop(searchActive: model.searchActive) + PanelLayout.panePadding + CGFloat(r) * PanelLayout.rowHeight + PanelLayout.rowHeight / 2
                     return [Int(x0 + paneWidth / 2), Int(primaryHeight - (f.maxY - yFromTop))]
                 }
                 paneInfo.append(["kind": "column", "column": c, "rowCenters": rows])
@@ -732,7 +735,9 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "query": model.query,
             "searching": model.isSearching,
             "results": model.results.prefix(30).map { HomePath.abbreviated($0.path, home: Env.home) },
-            "resultTotal": model.resultTotal,
+            "showsResults": model.showsResults,
+            "homeTotal": model.homeTotal ?? -1,
+            "filterColumn": model.browser.filter?.column ?? -1,
             "resultSelection": model.resultSelection,
             "indexCount": model.index.index.count,
             "indexBuilding": model.index.isBuilding,
@@ -745,9 +750,11 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "pathBar": model.current.map { $0.isPlace ? [$0.name] : HomePath.components($0.path, home: Env.home) } ?? [],
             "fieldIsFirstResponder": SearchField.Field.current?.currentEditor() != nil,
             "searchActive": model.searchActive,
-            "scope": model.scope.label,
-            "localScope": model.localScope.label,
-            "otherTotal": model.otherTotal ?? -1,
+            "scope": model.name(of: model.scope),
+            "localScope": model.name(of: model.localScope),
+            "scopeTabs": (model.localScope == .home ? [SearchScope.home] : [model.localScope, .home]).map { s in
+                ["name": model.name(of: s), "selected": s == model.scope, "total": model.total(in: s) ?? -1] as [String: Any]
+            },
             "showHidden": model.showHidden,
             "resultsFocused": resultsFocused,
             "previewFrame": { let r = previewFrameOnScreen(); return [Int(r.minX), Int(r.minY), Int(r.width), Int(r.height)] }(),

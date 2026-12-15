@@ -58,14 +58,24 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 
 ## 検索の範囲
 
-検証用のホームに差し替えたdev版で、検証フックを順に渡し、`--dump`の`scope`・`resultTotal`・`otherTotal`を見る。列と行の番号は、そのときの`--dump`の`columns`で調べる。
+検証用のホームに差し替えたdev版で、検証フックを渡し、`--dump`の`scope`・`showsResults`（結果の一覧を出しているか）・`filterColumn`（その場で絞り込んでいる列。なければ-1）・`homeTotal`・`scopeTabs`（範囲の帯のタブごとの名前・選択・件数）と`columns`を見る。ホームの名前は、差し替えたホームのフォルダ名（検証用のホームなら`home`）になる。列と行の番号は、そのときの`--dump`の`columns`で調べる。
 
-- 「最近」: `--open --search --query png` → `scope`が「最近」。続けて`--search`でホーム全体、もう一度で「最近」に戻る
-- 欄が空のときのBackspace: `--query "" --key backspace` → ホーム全体になる。語があるときは変わらない
-- フォルダ: 左のダウンロードを選んで（`--select 0,1`）`--search --query downloads` → 0件で、`otherTotal`はダウンロードの下の件数（範囲のフォルダ名には当てない）
-- インデックスにないフォルダ: `proj/node_modules/pkg`まで列で入ってから`--search --query pkg` → `pkg`だけが出る（直下だけを絞る）
+`--show`で開いたパネルは、検索を始めるとキー入力を取り、次に検証フックを渡したときにフォーカスを失って閉じることがある。1つの場面は、`--show`から`--dump`まで1回の起動にまとめて渡す（その場の絞り込みは、その場で終わるので、同じ起動の`--dump`に出る）。
 
-見た目は`--snapshot`で撮る。⌘FとBackspaceは、`desktop`系のツールの`key`で実際のキーも送る（`BackSpace`）。チップの×と件数の行のクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。
+```sh
+"$B" --show 300,300 --select 0,1 --search --query png --dump /tmp/fily.json --snapshot /tmp/fily.png
+```
+
+- 「最近」: `--open --search --query png` → `scope`が「最近」。続けて`--search`でホーム、もう一度で「最近」に戻る。切り替えたあとも、`scopeTabs`の件数がタブと入れ替わっていない
+- 欄が空のときのBackspace: `--query "" --key backspace` → ホームになる。語があるときは変わらない
+- ホームから検索: 左のホームを選んで（`--select 0,4`）`--search --query png` → `scopeTabs`がホームの1つだけ。もう一度`--search`しても変わらない
+- その場の絞り込み: 左のダウンロードを選んで（`--select 0,1`）`--search --query png` → `showsResults`がfalse、`filterColumn`が1、`columns`の列1が`photo.png`だけ。続けて`--key escape` → 列1が4件に戻り、`photo.png`を選んだまま
+- 範囲の切り替え: 上に続けて`--search` → `showsResults`がtrueで、`scopeTabs`のhomeが選ばれる。もう一度`--search`で、同じ絞り込みに戻る
+- フォルダだけ: 左のhome（`--select 0,4`）→ `proj`を選んで（`--select 1,<projの行>`）`--key right --search --query /` → 列2が`build`・`dist`・`node_modules`・`src`だけ（名前の順のまま。`Sample.app`と`README.md`は消える）。`--key down`で`dist`へ動く
+- 場所を押してやめる: 上に続けて`--select 0,0` → `searchActive`がfalseになり、列1が「最近」の中身になる
+- 隠しファイルを切り替えても絞り込みが残る: 絞り込んだまま`--key hidden` → 読み直した中身を同じ語で絞る。確認のあとは`--key hidden`で戻す（次に開いたときも残るため）
+
+見た目は`--snapshot`で撮る。⌘FとBackspaceは、`desktop`系のツールの`key`で実際のキーも送る（`BackSpace`）。範囲の帯のタブのクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。
 
 ## ドラッグ
 

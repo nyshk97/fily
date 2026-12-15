@@ -143,6 +143,101 @@ final class ColumnBrowserTests: XCTestCase {
         b.moveRight(loader: load) // station の中へ
         XCTAssertEqual(b.location?.path, "/h/station")
     }
+
+    // MARK: - その場の絞り込み
+
+    /// ホームの列（station・memo.md・empty）を絞り込む。並びは列のまま、選んでいたものが消えたら先頭を選ぶ
+    func testFilterKeepsOrderAndPicksFirst() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load) // ホーム。列1は選んでいない
+        XCTAssertEqual(b.locationColumn, 1)
+        b.applyFilter("m", column: 1, loader: load)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md", "empty"]) // 名前の順のまま
+        XCTAssertEqual(b.focus, 1)
+        XCTAssertEqual(b.current?.name, "memo.md")
+        XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .preview(file("/h/memo.md")), .empty])
+    }
+
+    /// 選んでいたものが当たり続けるなら、選んだまま（右の列もそのまま）
+    func testFilterKeepsSelectionAndRightColumns() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.select(column: 1, row: 0, loader: load) // station
+        b.select(column: 2, row: 1, loader: load) // station/docs
+        b.applyFilter("st", column: 1, loader: load)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["station"])
+        XCTAssertEqual(b.columns[1].selected?.name, "station")
+        XCTAssertEqual(b.columns[2].selected?.name, "docs") // 右の列の選択は残す
+        XCTAssertEqual(b.focus, 1)
+    }
+
+    /// `/`はフォルダだけ。やめると元の中身に戻り、選んでいたものは選んだまま
+    func testFolderTokenAndClear() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.applyFilter("/", column: 1, loader: load)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["station", "empty"])
+        b.moveVertical(1, loader: load) // empty
+        b.clearFilter(loader: load)
+        XCTAssertNil(b.filter)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["station", "memo.md", "empty"])
+        XCTAssertEqual(b.current?.name, "empty")
+    }
+
+    /// 当たるものがない状態でやめたら、絞り込む前の選択と右の列に戻す
+    func testClearAfterNoMatchRestoresOriginalSelection() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.select(column: 1, row: 0, loader: load) // station
+        b.applyFilter("zzz", column: 1, loader: load)
+        XCTAssertEqual(b.columns[1].entries, [])
+        XCTAssertNil(b.current)
+        XCTAssertEqual(b.columns.count, 2)
+        b.clearFilter(loader: load)
+        XCTAssertEqual(b.current?.name, "station")
+        XCTAssertEqual(b.columns[2].entries.map(\.name), ["CHANGELOG.md", "docs"])
+    }
+
+    /// 語を変えると、絞り込む前の中身から絞り直す。語が空なら元に戻す
+    func testRefilterFromAllAndEmptyQuery() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.applyFilter("memo", column: 1, loader: load)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md"])
+        b.applyFilter("e", column: 1, loader: load) // 広げても、元の中身から絞る
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md", "empty"])
+        b.applyFilter("  ", column: 1, loader: load)
+        XCTAssertNil(b.filter)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["station", "memo.md", "empty"])
+        XCTAssertEqual(b.current?.name, "memo.md")
+    }
+
+    /// 読み直したら、新しい中身を同じ語で絞り直す
+    func testReloadRefilters() {
+        var extra: [FileEntry] = []
+        let loader: (FileEntry) -> [FileEntry] = { e in e.path == "place:ホーム" ? (self.tree[e.path] ?? []) + extra : (self.tree[e.path] ?? []) }
+        var b = ColumnBrowser()
+        b.reset(places: [place("最近"), place("ホーム")], loader: loader)
+        b.select(column: 0, row: 1, loader: loader)
+        b.applyFilter(".md", column: 1, loader: loader)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md"])
+        extra = [file("/h/new.md"), file("/h/new.png")]
+        b.reload(loader: loader)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md", "new.md"])
+        XCTAssertEqual(b.current?.name, "memo.md")
+        b.clearFilter(loader: loader)
+        XCTAssertEqual(b.columns[1].entries.count, 5) // 読み直した中身ごと戻る
+    }
+
+    /// 絞り込んでいる列より左を選ぶと、その列は作り直されるので、絞り込みも捨てる
+    func testSelectingLeftDropsFilter() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.applyFilter("m", column: 1, loader: load)
+        b.select(column: 0, row: 0, loader: load) // 最近
+        XCTAssertNil(b.filter)
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["a.png", "b.pdf"])
+    }
 }
 
 final class RecentSortTests: XCTestCase {
@@ -327,6 +422,20 @@ final class FileIndexTests: XCTestCase {
         XCTAssertEqual(index.search("png", under: "Downloads")!.total, 2)
     }
 
+    /// `/`だけの語はフォルダだけを残す。パスの区切りには当てない
+    func testFolderToken() {
+        let index = FileIndex()
+        index.add([
+            item("shots", dir: true, modified: 10), item("shots/a.png", modified: 40), item("shots/old", dir: true, modified: 30),
+            item("docs", dir: true, modified: 20), item("docs/shots.md", modified: 50),
+        ])
+        XCTAssertEqual(names(index, "/"), ["shots/old", "docs", "shots"]) // フォルダを変更日時の新しい順に
+        XCTAssertEqual(names(index, "/ shots"), ["shots", "shots/old"]) // 名前に当たるものが先
+        XCTAssertEqual(names(index, "shots"), ["docs/shots.md", "shots", "shots/a.png", "shots/old"]) // `/`がなければファイルも
+        XCTAssertEqual(index.search("/", under: "shots")!.items.map(\.path), ["shots/old"])
+        XCTAssertEqual(index.search("/")!.total, 3)
+    }
+
     /// ドットで始まる語は、名前の末尾にだけ当てる。フォルダには当てない
     func testExtensionToken() {
         let index = FileIndex()
@@ -341,17 +450,6 @@ final class FileIndexTests: XCTestCase {
         XCTAssertEqual(names(index, ".zip"), ["shots/x.png.zip"])
         XCTAssertEqual(index.search(".png", under: "shots")!.items.map(\.path), ["shots/a.png", "shots/IMG.PNG"])
         XCTAssertEqual(names(index, "."), ["a-dir/z.png", "shots/old.png", "shots/a.png", "shots/IMG.PNG", "shots/x.png.zip", "pngs/readme.txt"]) // 1文字のドットは普通の語
-    }
-
-    func testContainsUnderFolder() {
-        let index = FileIndex()
-        index.add([item("Downloads", dir: true), item("Downloads/a.png"), item("Desktop", dir: true)])
-        XCTAssertTrue(index.contains(under: "Downloads"))
-        XCTAssertTrue(index.contains(under: "downloads"))
-        XCTAssertFalse(index.contains(under: "Download")) // 前方一致するだけのフォルダ
-        XCTAssertFalse(index.contains(under: "Desktop")) // 中身が入っていない
-        index.removeSubtree("Downloads/a.png")
-        XCTAssertFalse(index.contains(under: "Downloads"))
     }
 }
 
@@ -407,25 +505,21 @@ final class SearchScopeTests: XCTestCase {
         XCTAssertEqual(of(dir("/Users/me/x")).symbol, "folder.fill")
     }
 
-    func testFilterList() {
-        let recents = [
-            file("/Users/me/Downloads/a.png"), dir("/Users/me/Downloads/png-folder"), file("/Users/me/Desktop/B.PNG"),
-            file("/Users/me/Library/Caches/capit/shot.png"), file("/Users/me/Downloads/notes.txt"),
+    func testNameFilter() {
+        let list = [
+            file("/Users/me/Downloads/a.png"), dir("/Users/me/Downloads/png-folder"), file("/Users/me/Downloads/B.PNG"),
+            file("/Users/me/Downloads/x.png.zip"), file("/Users/me/Downloads/notes.txt"),
+            FileEntry(path: "/Users/me/Downloads/ガイド.txt".decomposedStringWithCanonicalMapping, name: "ガイド.txt".decomposedStringWithCanonicalMapping, kind: .file),
+            FileEntry(path: "place:recent", name: "最近", kind: .place("clock")),
         ]
-        func names(_ q: String, base: String = "/Users/me") -> [String] { EntryFilter.filter(recents, query: q, base: base).items.map(\.name) }
-        XCTAssertEqual(names(".png"), ["a.png", "B.PNG", "shot.png"]) // フォルダには当てない。大文字小文字は無視する
-        XCTAssertEqual(names("png"), ["a.png", "png-folder", "B.PNG", "shot.png"]) // 渡した順のまま
-        XCTAssertEqual(names("capit"), ["shot.png"]) // パスにも当てる
-        XCTAssertEqual(names("downloads", base: "/Users/me/Downloads"), []) // base より上には当てない
-        XCTAssertEqual(names("notes downloads"), ["notes.txt"])
-        XCTAssertEqual(names("   "), [])
-        XCTAssertEqual(EntryFilter.filter(recents, query: "png", base: home, limit: 2).total, 4)
-        XCTAssertEqual(EntryFilter.filter(recents, query: "png", base: home, limit: 2).items.count, 2)
-    }
-
-    func testFilterPutsNameMatchesFirst() {
-        let list = [file("/Users/me/fily/docs/readme.md"), file("/Users/me/notes/fily-plan.md")]
-        XCTAssertEqual(EntryFilter.filter(list, query: "fily", base: home).items.map(\.name), ["fily-plan.md", "readme.md"])
+        func names(_ q: String) -> [String] { list.filter { NameFilter.matches($0, tokens: FileIndex.tokens(q)) }.map(\.name) }
+        XCTAssertEqual(names(".png"), ["a.png", "B.PNG"]) // 拡張子は名前の末尾だけ。フォルダには当てない。大文字小文字は無視する
+        XCTAssertEqual(names("png"), ["a.png", "png-folder", "B.PNG", "x.png.zip"]) // 渡した順のまま
+        XCTAssertEqual(names("downloads"), []) // パスには当てない
+        XCTAssertEqual(names("/"), ["png-folder", "最近"]) // フォルダと場所だけ
+        XCTAssertEqual(names("/ png"), ["png-folder"])
+        XCTAssertEqual(names("note .txt"), ["notes.txt"])
+        XCTAssertEqual(names("ガイド"), ["ガイド.txt".decomposedStringWithCanonicalMapping]) // NFDの名前にもNFCの語で当たる
     }
 }
 

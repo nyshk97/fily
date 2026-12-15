@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fily その場の絞り込み</title>
+<style>
+:root {
+  --page: #f3f2ee; --ink: #1d1d1f; --dim: #6b6b70; --card: #ffffff; --line: #dcdad3; --stage: #dfe4ea;
+  --panel: #ececec; --side: rgba(0,0,0,.05); --pink: #1d1d1f; --pdim: #6e6e73; --pline: rgba(0,0,0,.12); --pborder: rgba(0,0,0,.15);
+  --sel: rgba(0,0,0,.12); --key: rgba(0,0,0,.08); --mark: rgba(255,204,0,.45); --accent: #0a64e0; --folder: #3f9bf0; --thumb: rgba(0,0,0,.06);
+  --k-image: #1f9e83; --k-video: #8e5bd8; --k-code: #5a5ad6; --k-pdf: #e2483d; --k-zip: #8a8a8f; --k-text: #6e7f99; --k-doc: #8a8a8f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #161618; --ink: #f2f2f4; --dim: #9a9aa1; --card: #1f1f22; --line: #34343a; --stage: #2a2e35;
+    --panel: #232325; --side: rgba(255,255,255,.04); --pink: #f2f2f4; --pdim: #a0a0a8; --pline: rgba(255,255,255,.12); --pborder: rgba(255,255,255,.15);
+    --sel: rgba(255,255,255,.12); --key: rgba(255,255,255,.1); --mark: rgba(255,204,0,.35); --accent: #0a6cf0; --folder: #58b0f8; --thumb: rgba(255,255,255,.06);
+    --k-image: #3cc7a3; --k-video: #a97cf0; --k-code: #8f8ff7; --k-pdf: #f06a5f; --k-zip: #a0a0a6; --k-text: #93a3bd; --k-doc: #a5a5ab;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #161618; --ink: #f2f2f4; --dim: #9a9aa1; --card: #1f1f22; --line: #34343a; --stage: #2a2e35;
+  --panel: #232325; --side: rgba(255,255,255,.04); --pink: #f2f2f4; --pdim: #a0a0a8; --pline: rgba(255,255,255,.12); --pborder: rgba(255,255,255,.15);
+  --sel: rgba(255,255,255,.12); --key: rgba(255,255,255,.1); --mark: rgba(255,204,0,.35); --accent: #0a6cf0; --folder: #58b0f8; --thumb: rgba(255,255,255,.06);
+  --k-image: #3cc7a3; --k-video: #a97cf0; --k-code: #8f8ff7; --k-pdf: #f06a5f; --k-zip: #a0a0a6; --k-text: #93a3bd; --k-doc: #a5a5ab;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 24px 16px 48px; background: var(--page); color: var(--ink); font: 14px/1.6 -apple-system, "Hiragino Sans", sans-serif; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { color: var(--dim); margin: 0 0 6px; max-width: 900px; }
+.howto { color: var(--dim); margin: 0 0 10px; padding-left: 20px; max-width: 900px; }
+kbd, code { font: 12px -apple-system, sans-serif; background: var(--key); border-radius: 4px; padding: 0 5px; color: var(--ink); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; position: sticky; top: 0; z-index: 2; background: var(--page); padding: 8px 0; }
+.ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ctl .cl { color: var(--dim); font-size: 13px; }
+.segs { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.segs button { font: 13px -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+.segs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cards { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; width: 780px; max-width: 100%; outline: none; }
+.card.active { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.card h2 { font-size: 16px; margin: 0; }
+.card .desc { color: var(--dim); margin: 2px 0 10px; font-size: 13px; }
+.stage { background: var(--stage); border-radius: 10px; padding: 16px 0; display: flex; justify-content: center; overflow-x: auto; }
+.log { color: var(--dim); font-size: 12px; margin-top: 8px; min-height: 18px; }
+
+/* パネル（DESIGN.mdの数字） */
+.panel { width: 720px; height: 400px; flex: none; display: flex; background: var(--panel); color: var(--pink); border: 1px solid var(--pborder);
+  border-radius: 14px; overflow: hidden; box-shadow: 0 14px 40px rgba(0,0,0,.25); font-size: 13px; line-height: 1.3; user-select: none; cursor: default; }
+.sideslot { display: contents; }
+.right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--pline); }
+.side { flex: 0 0 148px; background: var(--side); border-right: 1px solid var(--pline); padding: 24px 6px 6px; display: flex; flex-direction: column; }
+.side .label { font-size: 11px; color: var(--pdim); height: 20px; display: flex; align-items: center; padding: 0 8px; }
+.pane { flex: 1 1 0; min-width: 0; border-right: 1px solid var(--pline); overflow-y: auto; padding: 6px; }
+.pane:last-child { border-right: 0; }
+.row { height: 26px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+.row .nm { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+/* アプリと同じく中央を省略する。末尾は縮めずに出し、前の部分だけを「…」で縮める */
+.row .nm .hd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.row .nm .tl { flex: none; white-space: pre; }
+.row .t, .row .chev { color: var(--pdim); font-size: 11px; flex: none; }
+.row.selected { background: var(--sel); }
+.row.focused { background: var(--accent); color: #fff; }
+.row.focused .t, .row.focused .chev, .row.focused .pl { color: rgba(255,255,255,.85); }
+.row .pl { color: var(--accent); display: flex; }
+.ic { display: flex; flex: none; --ibg: var(--panel); }
+.rrow.on .ic:not(.f), .row.focused .ic:not(.f) { color: #fff !important; --ibg: var(--accent); }
+.empty { color: var(--pdim); font-size: 12px; text-align: center; padding: 20px 8px 0; line-height: 1.7; white-space: normal; }
+.results { flex: 2 1 0; min-width: 0; border-right: 1px solid var(--pline); display: flex; flex-direction: column; }
+.results .list { flex: 1; overflow-y: auto; padding: 6px; }
+.rrow { height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border-radius: 6px; }
+.rrow .tx { flex: 1; min-width: 0; }
+.rrow .a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rrow .b { font-size: 11px; color: var(--pdim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.rrow .b span { direction: ltr; unicode-bidi: plaintext; }
+.rrow.on { background: var(--accent); color: #fff; }
+.rrow.on .b { color: rgba(255,255,255,.8); }
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
+.rrow.on mark, .row.focused mark { background: rgba(255,214,0,.45); }
+.kbd { font: 11px -apple-system, sans-serif; background: var(--key); color: var(--pink); border-radius: 4px; padding: 0 5px; flex: none; }
+.preview { flex: 1 1 0; min-width: 0; padding: 12px; overflow: hidden; }
+.thumb { aspect-ratio: 1.5; border-radius: 6px; background: var(--thumb); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.thumb .img { width: calc(100% - 8px); height: calc(100% - 8px); border-radius: 3px; }
+.preview .pn { margin: 8px 0 4px; word-break: break-all; }
+.preview .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; font-size: 11px; }
+.preview .kv span:nth-child(odd) { color: var(--pdim); }
+.pathbar { height: 22px; flex: none; border-top: 1px solid var(--pline); display: flex; align-items: center; gap: 4px; padding: 0 12px; font-size: 11px; color: var(--pdim); white-space: nowrap; overflow: hidden; }
+.pathbar .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ツールバー */
+.toolbar { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; }
+.toolbar.on { padding-left: 8px; }
+.toolbar .title { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar .title.fit { flex: 0 1 auto; }
+.toolbar .sp { flex: 1; }
+.field { height: 28px; border-radius: 14px; background: var(--key); display: flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--pdim); min-width: 0; }
+.field.idle { width: 200px; flex: none; cursor: text; padding-right: 6px; }
+.field.wide { flex: 1; }
+.field .ph { flex: 1; font-size: 13px; }
+.field input, .fpill input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--pink); font: 13px -apple-system, "Hiragino Sans", sans-serif; }
+.field input::placeholder, .fpill input::placeholder { color: var(--pdim); }
+.mag { display: flex; flex: none; }
+/* B: 名前の横の、絞り込みの欄 */
+.fpill { height: 26px; border-radius: 13px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); display: flex; align-items: center; gap: 5px; padding: 0 4px 0 9px; width: 190px; flex: none; }
+.fpill .cnt { color: var(--pdim); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fpill .x { border: 0; background: transparent; color: var(--pdim); width: 18px; height: 18px; border-radius: 9px; cursor: pointer; padding: 0; font-size: 12px; }
+
+/* 範囲の帯（scope-switch.htmlの「C」） */
+.scopebar { height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-top: 1px solid var(--pline); font-size: 12px; }
+.scopebar .lbl { color: var(--pdim); margin-right: 2px; }
+.tab { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--pdim);
+  font: 12px -apple-system, "Hiragino Sans", sans-serif; cursor: pointer; white-space: nowrap; }
+.tab.on { background: var(--sel); color: var(--pink); font-weight: 600; }
+.tab .n { font-weight: 400; color: var(--pdim); font-variant-numeric: tabular-nums; }
+.tab .how { font-weight: 400; color: var(--pdim); font-size: 11px; }
+.scopebar .kbd { margin-left: auto; }
+</style>
+</head>
+<body>
+<h1>今見ている列を、その場で絞り込む</h1>
+<p class="lead">今は⌘Fを押すと列が消え、下の階層まで探した結果の一覧（変更日時の順）に切り替わります。AとBは列を残したまま、今の列の中身だけを名前で絞り込みます。並びは列のまま（フォルダは名前の順、「最近」は新しい順）で、当たらない行が消えるだけです。2026-12-15にAに決めました。</p>
+<ol class="howto">
+  <li>上の「語」のボタンで、3つのパネルに同じ語を入れて見比べられます。<code>png</code>は名前に含むもの、<code>.png</code>は拡張子、<code>/</code>はフォルダだけ（新しく足す語）。スペースで区切ると組み合わせられます（<code>/ in</code>）</li>
+  <li>カードをクリックするとキー入力がそのパネルに入ります。今とAは<kbd>⌘F</kbd>（ブラウザが取るときは<kbd>Tab</kbd>）で検索欄を出し、もう一度でd0ne1sに広げます。Bは、パネルにそのまま文字を打つと絞り込みます</li>
+  <li><kbd>Esc</kbd>で絞り込みをやめると、AとBは選んでいた行を選んだまま元の列に戻ります。↑↓←→で場所やフォルダを移ってから試せます</li>
+</ol>
+<div class="controls">
+  <div class="ctl"><span class="cl">語</span><div class="segs" id="preset">
+    <button data-v="png" class="on">png</button>
+    <button data-v=".png">.png</button>
+    <button data-v="/">/（フォルダだけ）</button>
+    <button data-v="clean">clean</button>
+    <button data-v="xyz">xyz（当たらない）</button>
+    <button data-v="home">clean → d0ne1sに広げた</button>
+    <button data-v="">絞り込みなし</button>
+  </div></div>
+  <div class="ctl"><span class="cl">外観</span><div class="segs" id="theme"><button data-v="system" class="on">システム</button><button data-v="light">ライト</button><button data-v="dark">ダーク</button></div></div>
+</div>
+<div class="cards">
+  <section class="card" tabindex="0">
+    <h2>今（範囲の帯。実装済み・未コミット）</h2>
+    <p class="desc">⌘Fで列が消え、結果の一覧になる。「ダウンロード」のタブでも下の階層（Nemo Agent・invoices）まで探し、並びは「名前に当たったもの → 変更日時の新しい順」。</p>
+    <div class="stage"><div class="panel" data-variant="now"></div></div>
+    <div class="log"></div>
+  </section>
+  <section class="card" tabindex="0">
+    <h2>A ⌘Fの1回目は、今の列を絞り込む（決定）</h2>
+    <p class="desc">⌘Fで検索欄と範囲の帯を出すのは今と同じ。「ダウンロード」のタブのときは列を残し、今の列だけを絞り込む（下の階層は探さない）。もう一度⌘Fかd0ne1sのタブで、今と同じ結果の一覧になる。</p>
+    <div class="stage"><div class="panel" data-variant="A"></div></div>
+    <div class="log"></div>
+  </section>
+  <section class="card" tabindex="0">
+    <h2>B 打つだけで絞り込む（今の検索と並べる）</h2>
+    <p class="desc">パネルにそのまま文字を打つと、ツールバーの名前の横に絞り込みの欄が出て、今の列を絞り込む。帯は出さない。⌘Fは今と同じ検索のまま残すので、入力のしかたが2つになる。</p>
+    <div class="stage"><div class="panel" data-variant="B"></div></div>
+    <div class="log"></div>
+  </section>
+</div>
+<script>
+(() => {
+  // ---------- 擬似データ（minは何分前か） ----------
+  const F = (name, min) => ({ name, min });
+  const D = (name, min, children) => ({ name, min, dir: true, children });
+  const H = 60, DAY = 1440;
+  const TREE = D("~", 0, [
+    D("Desktop", DAY, [F("CleanShot 2026-12-14 at 18.20.05@2x.png", DAY + 90), F("demo.mov", 2 * DAY), F("todo.md", 5 * DAY)]),
+    D("Downloads", 2, [
+      F("スクリーンショット 2026-12-15 14.02.11.png", 2), F("fily-0.4.0.zip", 25), F("請求書_2026-11.pdf", 3 * H), F("IMG_4821.HEIC", DAY),
+      F("CleanShot 2026-09-24 at 19.23.55@2x.png", 82 * DAY), F("CleanShot 2026-09-08 at 10.29.00@2x.png", 98 * DAY),
+      F("CleanShot 2026-09-05 at 18.38.03@2x.png", 101 * DAY), F("CleanShot 2026-08-30 at 22.55.38@2x.png", 107 * DAY),
+      F("CleanShot 2026-07-22 at 23.25.32.mp4", 146 * DAY), F("meeting-notes.txt", 2 * DAY), F("logo-final.svg", 9 * DAY),
+      D("Nemo Agent", 30, [F("report.pdf", 4 * DAY), F("page.html", 4 * DAY), F("shot-01.png", 30), F("shot-02.png", 35)]),
+      D("invoices", 10 * DAY, [F("linc-2026-11.pdf", 10 * DAY), F("ytal-2026-11.pdf", 11 * DAY), F("receipt-amazon.png", 12 * DAY)]),
+      D("old-cleanup", 60 * DAY, [F("clean.sh", 60 * DAY), F("notes.txt", 61 * DAY)]),
+    ]),
+    D("Dropbox", 7 * DAY, [D("docs", 20 * DAY, [F("clean-architecture-notes.pdf", 40 * DAY), F("契約書.pdf", 30 * DAY)]), F("memo.md", 7 * DAY)]),
+    D("Library", 0, [D("Caches", 0, [D("capit", 1, [F("2026-12-15_17-54-28.png", 1), F("2026-12-15_14-02-11.png", 3 * H)])])]),
+    D("syncTenanta", 40 * DAY, [D("app", 40 * DAY, [D("qa", 76 * DAY, [F("pr-a-field-cleanup.spec.ts", 76 * DAY)])])]),
+    D("fily", 10, [F("README.md", H), D("Sources", 10, [D("Core", 10, [F("CleanupRules.swift", 10 * DAY)])])]),
+  ]);
+  const byPath = {};
+  const INDEX = [];
+  (function walk(node, path) {
+    node.path = path;
+    byPath[path] = node;
+    for (const c of node.children || []) {
+      walk(c, path + "/" + c.name);
+      if (!c.path.startsWith("~/Library") || c.path.startsWith("~/Library/Caches/capit/")) INDEX.push(c);
+    }
+  })(TREE, "~");
+  const byName = (a, b) => a.name.localeCompare(b.name, "ja", { numeric: true });
+  const RECENT = ["~/Downloads", "~/Desktop", "~/Library/Caches/capit"].flatMap((p) => byPath[p].children).sort((a, b) => a.min - b.min);
+  const PLACES = [
+    { place: "recent", name: "最近", icon: "clock" },
+    { place: "path", name: "ダウンロード", path: "~/Downloads", icon: "down" },
+    { place: "path", name: "デスクトップ", path: "~/Desktop", icon: "desk" },
+    { place: "path", name: "Capit", path: "~/Library/Caches/capit", icon: "cam" },
+    { place: "path", name: "d0ne1s", path: "~", icon: "house" },
+    { place: "path", name: "Dropbox", path: "~/Dropbox", icon: "box" },
+  ];
+  const childrenOf = (e) => (e.place === "recent" ? RECENT : e.place ? byPath[e.path].children.slice().sort(byName) : e.children.slice().sort(byName));
+  const isContainer = (e) => !!(e.place || e.dir);
+
+  // ---------- アイコン ----------
+  const svg = (body, s = 14) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  const PL = {
+    clock: '<circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.3 1.5"/>',
+    down: '<circle cx="8" cy="8" r="6.2"/><path d="M8 4.5v6M5.5 8.3 8 10.8l2.5-2.5"/>',
+    desk: '<rect x="1.8" y="3" width="12.4" height="10" rx="1.5"/><path d="M1.8 10.5h12.4"/>',
+    cam: '<path d="M2 5.5h2.6L6 3.8h4l1.4 1.7H14v7H2z"/><circle cx="8" cy="8.8" r="2.2"/>',
+    house: '<path d="M2.3 7.5 8 2.8l5.7 4.7M3.8 6.4v6.8h8.4V6.4"/>',
+    box: '<path d="M8 1.8 13.7 5v6L8 14.2 2.3 11V5zM2.3 5 8 8.2 13.7 5M8 8.2v6"/>',
+    mag: '<circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.6 3.6"/>',
+    folder: '<path d="M1.5 4.2a1 1 0 0 1 1-1h3.6l1.4 1.4h6a1 1 0 0 1 1 1v6.9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="currentColor" stroke="none"/>',
+    filter: '<path d="M2.5 4h11M4.5 8h7M6.5 12h3"/>',
+  };
+  const placeIcon = (name, s = 14) => svg(PL[name], s);
+  const GLYPH = {
+    image: '<rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="currentColor"/><circle cx="5.3" cy="6.2" r="1.35" fill="var(--ibg)"/><path d="M2.8 12.2 6.4 8.7l2.2 2 2.3-2.2 2.3 2.3v1.4z" fill="var(--ibg)"/>',
+    video: '<rect x="1.5" y="3" width="13" height="10" rx="1.6" fill="currentColor"/><path d="M4.2 3v10M11.8 3v10M1.5 8h2.7M11.8 8h2.7" stroke="var(--ibg)" stroke-width="1"/>',
+    code: '<path d="M5.3 4.3 1.8 8l3.5 3.7M10.7 4.3 14.2 8l-3.5 3.7M9.2 3.2 6.8 12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    pdf: '<path d="M3.5 1.5h6l3 3v10h-9z" fill="currentColor"/><path d="M5.5 8h5M5.5 10.5h5M5.5 5.5h2.5" stroke="var(--ibg)" stroke-width="1.1" stroke-linecap="round"/>',
+    text: '<path d="M3.5 1.5h6l3 3v10h-9z" fill="currentColor"/><path d="M5.5 8h5M5.5 10.5h5M5.5 5.5h2.5" stroke="var(--ibg)" stroke-width="1.1" stroke-linecap="round"/>',
+    doc: '<path d="M3.5 1.5h6l3 3v10h-9z" fill="currentColor"/><path d="M9.5 1.5v3h3" fill="none" stroke="var(--ibg)" stroke-width="1"/>',
+    zip: '<rect x="3" y="1.5" width="10" height="13" rx="1.5" fill="currentColor"/><path d="M8 2.5v1.5M8 5v1.5M8 7.5V9" stroke="var(--ibg)" stroke-width="1.2"/><rect x="6.6" y="9.6" width="2.8" height="2.6" rx=".6" fill="var(--ibg)"/>',
+    folder: '<path d="M1.5 4.2a1 1 0 0 1 1-1h3.6l1.4 1.4h6a1 1 0 0 1 1 1v6.9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="currentColor"/>',
+  };
+  const KIND = {
+    png: ["image", "PNG画像"], jpg: ["image", "JPEG画像"], heic: ["image", "HEIF画像"], svg: ["image", "SVG画像"],
+    mp4: ["video", "MPEG-4ムービー"], mov: ["video", "QuickTimeムービー"],
+    ts: ["code", "TypeScript"], swift: ["code", "Swiftソース"], html: ["code", "HTML"], sh: ["code", "シェルスクリプト"],
+    pdf: ["pdf", "PDF書類"], zip: ["zip", "ZIPアーカイブ"], md: ["text", "Markdown"], txt: ["text", "テキスト"],
+  };
+  const ext = (n) => (n.includes(".") ? n.split(".").pop().toLowerCase() : "");
+  const kindOf = (e) => (e.dir ? ["folder", "フォルダ"] : KIND[ext(e.name)] || ["doc", "書類"]);
+  const KCOLOR = { image: "var(--k-image)", video: "var(--k-video)", code: "var(--k-code)", pdf: "var(--k-pdf)", zip: "var(--k-zip)", text: "var(--k-text)", doc: "var(--k-doc)", folder: "var(--folder)" };
+  const glyph = (k, s = 16) => `<span class="ic ${k === "folder" ? "f" : ""}" style="color:${KCOLOR[k]}"><svg viewBox="0 0 16 16" width="${s}" height="${s}">${GLYPH[k]}</svg></span>`;
+  const entryIcon = (e) => (e.place ? `<span class="pl">${placeIcon(e.icon)}</span>` : glyph(kindOf(e)[0]));
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const rel = (m) => (m < 1 ? "今" : m < 60 ? `${m}分` : m < DAY ? `${Math.floor(m / 60)}時間` : m < 2 * DAY ? "昨日" : `${Math.floor(m / DAY)}日`);
+  const dirOf = (p) => p.slice(0, p.lastIndexOf("/")) || "~";
+  const NOW = new Date(2026, 11, 15, 20, 0);
+  const pad = (n) => String(n).padStart(2, "0");
+  const dateOf = (min) => { const d = new Date(NOW - min * 60000); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+  // ---------- 語 ----------
+  const HOME = { kind: "home", label: "d0ne1s", icon: "house" };
+  const tokensOf = (q) => q.normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean);
+  const isExt = (t) => t.startsWith(".") && t.length > 1;
+  const isDirTok = (t) => t === "/";
+  // その場の絞り込み: 名前だけに当てる
+  function matchName(e, toks) {
+    const name = e.name.toLowerCase();
+    for (const t of toks) {
+      if (isDirTok(t)) { if (!isContainer(e)) return false; continue; }
+      if (isExt(t)) { if (e.dir || !name.endsWith(t)) return false; continue; }
+      if (!name.includes(t)) return false;
+    }
+    return true;
+  }
+  // 今の検索: 下の階層まで探し、名前に当たったもの → 変更日時の新しい順
+  function search(scope, toks) {
+    const cands = scope.kind === "recent" ? RECENT : scope.kind === "folder" ? INDEX.filter((e) => e.path.startsWith(scope.path + "/")) : INDEX;
+    const base = scope.kind === "folder" ? scope.path.length + 1 : 2;
+    const out = [];
+    for (const e of cands) {
+      const name = e.name.toLowerCase(), below = e.path.slice(base).toLowerCase();
+      let ok = true, inName = true;
+      for (const t of toks) {
+        if (isDirTok(t)) { if (!e.dir) { ok = false; break; } continue; }
+        if (isExt(t)) { if (e.dir || !name.endsWith(t)) { ok = false; break; } continue; }
+        if (!below.includes(t)) { ok = false; break; }
+        if (!name.includes(t)) inName = false;
+      }
+      if (ok) out.push({ e, inName });
+    }
+    out.sort((a, b) => (a.inName === b.inName ? a.e.min - b.e.min : a.inName ? -1 : 1));
+    return out.map((x) => x.e);
+  }
+  function hl(text, toks, withExt = true, from = 0, to = text.length) {
+    const low = text.toLowerCase(), marks = new Array(text.length).fill(false);
+    for (const t of toks) {
+      if (isDirTok(t)) continue;
+      if (isExt(t)) { if (withExt && low.endsWith(t)) for (let i = low.length - t.length; i < low.length; i++) marks[i] = true; continue; }
+      let i = 0;
+      while ((i = low.indexOf(t, i)) !== -1) { for (let k = i; k < i + t.length; k++) marks[k] = true; i += t.length; }
+    }
+    let out = "", open = false;
+    for (let i = from; i < to; i++) {
+      if (marks[i] && !open) { out += "<mark>"; open = true; }
+      if (!marks[i] && open) { out += "</mark>"; open = false; }
+      out += esc(text[i]);
+    }
+    return out + (open ? "</mark>" : "");
+  }
+
+  // ---------- パネル ----------
+  class Panel {
+    constructor(root, card) {
+      this.root = root; this.card = card; this.v = root.dataset.variant; this.log = card.querySelector(".log");
+      root.innerHTML = `<div class="sideslot"></div><div class="right"><div class="toolbar"></div><div class="scopebar" hidden></div><div class="main"></div><div class="pathbar"></div></div>`;
+      this.$side = root.querySelector(".sideslot"); this.$tool = root.querySelector(".toolbar"); this.$bar = root.querySelector(".scopebar");
+      this.$main = root.querySelector(".main"); this.$path = root.querySelector(".pathbar");
+      root.addEventListener("click", (ev) => this.onClick(ev));
+      this.active = false; this.query = ""; this.rsel = 0; this.fOn = false; this.fquery = ""; this.fkey = "";
+      this.goPlace(1);
+    }
+    // 列の状態。`all`が中身すべて、`entries`が見えている行（絞り込んでいれば、当たったものだけ）
+    goPlace(r) {
+      this.fkey = "";
+      this.cols = [{ all: PLACES, entries: PLACES, sel: r }]; this.focus = 0; this.expand(0);
+      if (this.cols[1] && this.cols[1].entries.length) { this.cols[1].sel = 0; this.focus = 1; this.expand(1); }
+    }
+    expand(c) {
+      this.cols.length = c + 1;
+      const col = this.cols[c], e = col.sel == null ? null : col.entries[col.sel];
+      if (e && isContainer(e)) { const all = childrenOf(e); this.cols.push({ all, entries: all, sel: null }); }
+    }
+    select(c, r) { this.cols[c].sel = r; this.focus = c; this.expand(c); }
+    move(d) {
+      const col = this.cols[this.focus];
+      if (!col.entries.length) return;
+      this.select(this.focus, col.sel == null ? 0 : Math.max(0, Math.min(col.entries.length - 1, col.sel + d)));
+    }
+    right() { const n = this.cols[this.focus + 1]; if (n && n.entries.length) { n.sel = 0; this.focus++; this.expand(this.focus); } }
+    left() { if (this.focus > 0) { this.cols[this.focus].sel = null; this.focus--; this.expand(this.focus); } }
+    browserCurrent() { const c = this.cols[this.focus]; return c.sel == null ? null : c.entries[c.sel]; }
+    location() {
+      const c = this.focus === 0 ? this.cols[0] : this.cols[this.focus - 1];
+      const e = c.entries[c.sel];
+      if (!e) return HOME;
+      if (e.place === "recent") return { kind: "recent", label: "最近", icon: "clock" };
+      if (e.place) return e.path === "~" ? { ...HOME, home: true } : { kind: "folder", path: e.path, label: e.name, icon: e.icon };
+      return { kind: "folder", path: e.path, label: e.name, icon: "folder" };
+    }
+
+    get toks() { return this.active ? tokensOf(this.query) : []; }
+    get ftoks() { return this.fOn ? tokensOf(this.fquery) : []; }
+    // その場で絞り込む語（Aの「ダウンロード」のタブと、Bの打つだけの絞り込み）
+    get placeToks() {
+      if (this.v === "A" && this.active && this.scope.kind !== "home") return this.toks;
+      if (this.v === "B" && this.fOn) return this.ftoks;
+      return [];
+    }
+    // 結果の一覧を出すか（今のすべてと、Aのd0ne1sのタブ、Bの⌘F）
+    get listMode() { return this.active && this.toks.length > 0 && !(this.v === "A" && this.scope.kind !== "home"); }
+    get results() { return this.listMode ? search(this.scope, this.toks).slice(0, 200) : []; }
+    current() { return this.listMode ? this.results[this.rsel] || null : this.browserCurrent(); }
+    get canToggle() { return this.active && this.local.kind !== "home"; }
+    count(s) {
+      if (this.v === "A" && s !== HOME) return this.localAll.filter((e) => matchName(e, this.toks)).length;
+      return search(s, this.toks).length;
+    }
+
+    // 今の列を絞り込む。選んでいた行が残れば選んだまま、消えたら最初の行を選ぶ。やめたときも、選んでいた行を選んだまま戻す
+    refilter() {
+      const toks = this.placeToks, key = toks.join("\u0000");
+      if (key === this.fkey) return;
+      if (!this.fkey) { if (this.focus === 0 && this.cols[1]) this.focus = 1; this.fcol = this.focus; }
+      this.fkey = key;
+      const col = this.cols[this.fcol];
+      if (!col) return;
+      const cur = col.sel == null ? null : col.entries[col.sel];
+      col.entries = toks.length ? col.all.filter((e) => matchName(e, toks)) : col.all;
+      let i = cur ? col.entries.indexOf(cur) : -1;
+      if (i < 0 && toks.length && col.entries.length) i = 0;
+      col.sel = i < 0 ? null : i;
+      this.focus = this.fcol;
+      this.expand(this.fcol);
+    }
+
+    begin() {
+      if (this.active) return;
+      this.endFilter(true);
+      const loc = this.location();
+      this.active = true; this.local = loc.home ? HOME : loc; this.scope = this.local; this.rsel = 0; this.query = "";
+      const lc = this.focus === 0 ? this.cols[1] : this.cols[this.focus];
+      this.localAll = lc ? lc.all : [];
+      this.say(`⌘F: 範囲は「${this.local.label}」`);
+      this.render(); this.focusInput();
+    }
+    setScope(s, why) {
+      if (!this.active || s === this.scope) return;
+      this.scope = s; this.rsel = 0;
+      this.say(`${why}: 「${s.label}」`);
+      this.render(); this.focusInput();
+    }
+    toggle(why) { if (this.canToggle) this.setScope(this.scope.kind === "home" ? this.local : HOME, why); }
+    end() { this.active = false; this.query = ""; document.activeElement?.blur(); this.card.focus(); this.say("Esc: 検索をやめた"); this.render(); }
+    startFilter(ch) { this.fOn = true; this.fquery = ch; this.say("打った文字で絞り込み"); this.render(); this.focusInput(); }
+    endFilter(silent) { if (!this.fOn) return; this.fOn = false; this.fquery = ""; if (!silent) { document.activeElement?.blur(); this.card.focus(); this.say("Esc: 絞り込みをやめた"); this.render(); } }
+    focusInput() { const i = this.$tool.querySelector("input"); if (i) { i.focus(); const n = i.value.length; i.setSelectionRange(n, n); } }
+    say(s) { this.log.textContent = s; }
+
+    preset(q) {
+      this.active = false; this.fOn = false; this.query = ""; this.fquery = "";
+      this.goPlace(1);
+      if (q === "") { this.render(); return; }
+      const word = q === "home" ? "clean" : q;
+      if (this.v === "B" && q !== "home") { this.fOn = true; this.fquery = word; }
+      else {
+        const loc = this.location();
+        this.active = true; this.local = loc; this.scope = q === "home" ? HOME : loc; this.query = word; this.rsel = 0;
+        this.localAll = this.cols[1].all;
+      }
+      this.log.textContent = "";
+      this.render();
+    }
+
+    onKey(ev) {
+      if (ev.isComposing) return;
+      const cmd = ev.metaKey || ev.ctrlKey;
+      if ((cmd && ev.key.toLowerCase() === "f") || (ev.key === "Tab" && !ev.shiftKey)) {
+        ev.preventDefault();
+        this.active ? this.toggle(ev.key === "Tab" ? "Tab" : "⌘F") : this.begin();
+        return;
+      }
+      if (ev.key === "Escape") { ev.preventDefault(); if (this.active) this.end(); else this.endFilter(); return; }
+      const typing = this.active || this.fOn;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const d = ev.key === "ArrowDown" ? 1 : -1;
+        if (this.listMode) this.rsel = Math.max(0, Math.min(this.results.length - 1, this.rsel + d)); else this.move(d);
+        this.render(); return;
+      }
+      if (typing) {
+        if (ev.key === "Backspace" && this.active && this.query === "" && this.scope.kind !== "home") { ev.preventDefault(); this.setScope(HOME, "Backspace"); }
+        else if (ev.key === "Backspace" && this.fOn && this.fquery === "") { ev.preventDefault(); this.endFilter(); }
+        return;
+      }
+      // B: 打った文字で絞り込みを始める
+      if (this.v === "B" && ev.key.length === 1 && ev.key !== " " && !cmd && !ev.altKey) { ev.preventDefault(); this.startFilter(ev.key); return; }
+      const nav = { ArrowRight: () => this.right(), ArrowLeft: () => this.left() }[ev.key];
+      if (nav) { ev.preventDefault(); nav(); this.render(); }
+    }
+    onClick(ev) {
+      const t = ev.target.closest("[data-act]");
+      if (!t) return;
+      const act = t.dataset.act;
+      if (act === "row") { this.select(+t.dataset.c, +t.dataset.r); this.render(); }
+      else if (act === "res") { this.rsel = +t.dataset.r; this.render(); }
+      else if (act === "find") { this.begin(); }
+      else if (act === "pick") { this.setScope(t.dataset.s === "home" ? HOME : this.local, "クリック"); }
+      else if (act === "fx") { this.endFilter(); }
+    }
+
+    // ---------- 描く ----------
+    tabsHTML() {
+      const tab = (s, key) => {
+        const n = this.toks.length ? `<span class="n">${this.count(s)}</span>` : "";
+        return `<button class="tab ${this.scope === s ? "on" : ""}" data-act="pick" data-s="${key}">${s.icon === "folder" ? placeIcon("folder", 12) : placeIcon(s.icon, 12)}${esc(s.label)}${n}</button>`;
+      };
+      return `<span class="lbl">検索:</span>${this.canToggle ? tab(this.local, "local") : ""}${tab(HOME, "home")}${this.canToggle ? '<span class="kbd">⌘F</span>' : ""}`;
+    }
+    renderToolbar() {
+      this.$tool.classList.toggle("on", this.active);
+      if (this.active) {
+        let field = this.$tool.querySelector(".field.wide");
+        if (!field) {
+          this.$tool.innerHTML = `<div class="field wide"><span class="mag">${placeIcon("mag")}</span><input placeholder="名前で絞り込む（.pngで拡張子、/でフォルダ）" spellcheck="false" autocomplete="off"></div>`;
+          field = this.$tool.querySelector(".field.wide");
+          const inp = field.querySelector("input");
+          inp.addEventListener("input", () => { this.query = inp.value; this.rsel = 0; this.render(); });
+        }
+        const inp = field.querySelector("input");
+        if (inp.value !== this.query) inp.value = this.query;
+        return;
+      }
+      const title = esc(this.location().label);
+      if (this.v === "B" && this.fOn) {
+        let pill = this.$tool.querySelector(".fpill");
+        if (!pill) {
+          this.$tool.innerHTML = `<span class="title fit"></span><div class="fpill">${placeIcon("filter", 13)}<input spellcheck="false" autocomplete="off"><span class="cnt"></span><button class="x" data-act="fx" title="絞り込みをやめる（Esc）">×</button></div><span class="sp"></span>
+            <div class="field idle" data-act="find">${placeIcon("mag")}<span class="ph">検索</span><span class="kbd">⌘F</span></div>`;
+          pill = this.$tool.querySelector(".fpill");
+          const inp = pill.querySelector("input");
+          inp.addEventListener("input", () => { this.fquery = inp.value; this.render(); });
+        }
+        this.$tool.querySelector(".title").textContent = this.location().label;
+        const inp = pill.querySelector("input");
+        if (inp.value !== this.fquery) inp.value = this.fquery;
+        const col = this.cols[this.fcol];
+        pill.querySelector(".cnt").textContent = col && this.ftoks.length ? `${col.entries.length}/${col.all.length}` : "";
+        return;
+      }
+      this.$tool.innerHTML = `<span class="title">${title}</span><div class="field idle" data-act="find">${placeIcon("mag")}<span class="ph">検索</span><span class="kbd">⌘F</span></div>`;
+    }
+    sideHTML() {
+      return `<div class="side"><div class="label">場所</div>${PLACES.map((p, r) => {
+        const st = this.cols[0].sel === r ? (this.focus === 0 && !this.listMode ? "focused" : "selected") : "";
+        return `<div class="row ${st}" data-act="row" data-c="0" data-r="${r}"><span class="pl">${placeIcon(p.icon)}</span><span class="nm">${esc(p.name)}</span></div>`;
+      }).join("")}</div>`;
+    }
+    bodyHTML() {
+      if (this.listMode) {
+        const toks = this.toks, res = this.results, cur = res[this.rsel];
+        const rows = res.map((e, r) => `<div class="rrow ${r === this.rsel ? "on" : ""}" data-act="res" data-r="${r}">${entryIcon(e)}<div class="tx"><div class="a">${hl(e.name, toks)}</div><div class="b"><span>${hl(dirOf(e.path), toks, false)}</span></div></div></div>`).join("");
+        const empty = res.length ? "" : `<div class="empty">${this.scope.kind !== "home" ? `「${esc(this.scope.label)}」の中には見つかりません` : "当てはまるファイルがありません"}</div>`;
+        return `<div class="results"><div class="list">${empty}${rows}</div></div>${this.previewHTML(cur)}`;
+      }
+      const ptoks = this.placeToks;
+      const panes = this.cols.slice(1).map((c, i) => ({ col: i + 1 }));
+      const cur = this.browserCurrent();
+      if (cur && !isContainer(cur)) panes.push({ preview: cur });
+      const show = panes.slice(-3);
+      while (show.length < 3) show.push({});
+      return show.map((p) => {
+        if (p.preview) return this.previewHTML(p.preview);
+        if (!p.col) return '<div class="pane"></div>';
+        const col = this.cols[p.col], recents = p.col === 1 && this.cols[0].sel === 0;
+        const filtered = ptoks.length && p.col === this.fcol;
+        if (!col.entries.length) {
+          const msg = filtered ? `「${esc(this.v === "A" ? this.query : this.fquery)}」に当たるものはありません${this.v === "A" ? '<br><span class="kbd">⌘F</span>でd0ne1sを探す' : ""}` : "空のフォルダ";
+          return `<div class="pane"><div class="empty">${msg}</div></div>`;
+        }
+        return `<div class="pane">${col.entries.map((e, r) => {
+          const st = col.sel === r ? (this.focus === p.col ? "focused" : "selected") : "";
+          // 末尾の9文字は縮めない（拡張子と、名前の終わりの日付が見えるように）
+          const cut = Math.max(0, e.name.length - 9), tk = filtered ? ptoks : [];
+          const nm = `<span class="hd">${hl(e.name, tk, true, 0, cut)}</span><span class="tl">${hl(e.name, tk, true, cut)}</span>`;
+          return `<div class="row ${st}" data-act="row" data-c="${p.col}" data-r="${r}">${entryIcon(e)}<span class="nm">${nm}</span>${recents ? `<span class="t">${rel(e.min)}</span>` : ""}${e.dir ? '<span class="chev">›</span>' : ""}</div>`;
+        }).join("")}</div>`;
+      }).join("");
+    }
+    previewHTML(e) {
+      if (!e) return '<div class="preview"></div>';
+      const [k, kname] = kindOf(e);
+      let h = 0;
+      for (const ch of e.name) h = (h * 31 + ch.codePointAt(0)) % 360;
+      const thumb = k === "image" ? `<div class="img" style="background:linear-gradient(135deg,hsl(${h} 45% 40%),hsl(${(h + 60) % 360} 45% 28%))"></div>` : glyph(k, 48);
+      return `<div class="preview"><div class="thumb">${thumb}</div><div class="pn">${esc(e.name)}</div>
+        <div class="kv"><span>種類</span><span>${kname}</span><span>追加日</span><span>${dateOf(e.min)}</span><span>場所</span><span>${esc(dirOf(e.path))}</span></div></div>`;
+    }
+    render() {
+      this.refilter();
+      this.$side.innerHTML = this.sideHTML();
+      this.renderToolbar();
+      this.$bar.hidden = !this.active;
+      if (this.active) this.$bar.innerHTML = this.tabsHTML();
+      this.$main.innerHTML = this.bodyHTML();
+      const cur = this.current();
+      const path = !cur ? "" : cur.place ? esc(cur.name) : cur.path.split("/").map(esc).join(' <span style="opacity:.6">›</span> ');
+      this.$path.innerHTML = `<span class="p">${path}</span>`;
+      const on = this.$main.querySelector(".rrow.on, .pane .row.focused");
+      if (on) on.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  const panels = [...document.querySelectorAll(".card")].map((card) => new Panel(card.querySelector(".panel"), card));
+  let active = panels[1];
+  const activate = (p) => { active = p; panels.forEach((x) => x.card.classList.toggle("active", x === p)); };
+  panels.forEach((p) => p.card.addEventListener("pointerdown", () => activate(p)));
+  panels.forEach((p) => p.card.addEventListener("focusin", () => activate(p)));
+  document.addEventListener("keydown", (ev) => active && active.onKey(ev));
+
+  const seg = (box, el) => { for (const b of box.querySelectorAll("button")) b.classList.toggle("on", b === el); };
+  const $p = document.getElementById("preset");
+  $p.addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b) return; seg($p, b); panels.forEach((p) => p.preset(b.dataset.v)); });
+  const $t = document.getElementById("theme");
+  $t.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button"); if (!b) return; seg($t, b);
+    if (b.dataset.v === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = b.dataset.v;
+  });
+  panels.forEach((p) => p.preset("png"));
+  activate(panels[1]);
+  window.__panels = panels;
+})();
+</script>
+</body>
+</html>

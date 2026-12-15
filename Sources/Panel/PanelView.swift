@@ -16,10 +16,15 @@ enum PanelLayout {
     static let pathBarHeight: CGFloat = 22
     /// フルディスクアクセスがないときだけ、パスの下に出す知らせ
     static let noticeHeight: CGFloat = 26
-    /// 検索結果の下の「ホーム全体ではN件」の行
-    static let otherScopeHeight: CGFloat = 30
+    /// 検索中だけツールバーの下に出す、範囲のタブの帯（docs/mocks/scope-switch.htmlの「C」）
+    static let scopeBarHeight: CGFloat = 28
     /// 場所の一覧の右に並べる列の数
     static let paneCount = 3
+
+    /// 列（検索中は結果）の領域の上端。ツールバーと線の下で、検索中はさらに範囲の帯と線の下
+    static func contentTop(searchActive: Bool) -> CGFloat {
+        toolbarHeight + 1 + (searchActive ? scopeBarHeight + 1 : 0)
+    }
 }
 
 /// 行の操作をコントローラへ渡す
@@ -30,10 +35,8 @@ struct PanelActions {
     let contextMenu: (FileEntry, NSEvent, NSView) -> Void
     /// 虫眼鏡（⌘Fと同じ）。検索欄を出していなければ出し、出していれば範囲を切り替える
     let find: () -> Void
-    /// 結果の下の「ホーム全体ではN件」の行
+    /// 範囲の帯で、選んでいないほうのタブを押した（⌘Fと同じ）
     let toggleScope: () -> Void
-    /// 範囲のチップの×
-    let widenScope: () -> Void
     let open: (FileEntry) -> Void
     let drag: (FileEntry, NSEvent) -> Void
 }
@@ -51,8 +54,13 @@ struct PanelView: View {
             VStack(spacing: 0) {
                 toolbar
                 Divider()
+                if model.searchActive {
+                    scopeBar
+                    Divider()
+                }
                 HStack(spacing: 0) {
-                    if model.isSearching {
+                    // 範囲がホーム全体のときだけ結果の一覧を出す。今いる場所のときは、列を残してその場で絞り込む
+                    if model.showsResults {
                         searchResults
                     } else {
                         let panes = model.browser.panes(count: PanelLayout.paneCount, skipPlaces: true)
@@ -79,20 +87,17 @@ struct PanelView: View {
 
     // MARK: - ツールバー
 
-    /// 左に今いる場所の名前、右に検索欄。検索欄を押すか⌘Fで、ツールバー全体が入力欄になる
+    /// 左に今いる場所の名前、右に検索欄。検索欄を押すか⌘Fで、ツールバー全体が入力欄になる。
+    /// 範囲は入力欄には出さず、下の範囲の帯（`scopeBar`）に出す
     @ViewBuilder
     private var toolbar: some View {
         HStack(spacing: 8) {
             if model.searchActive {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    if model.scope != .home {
-                        ScopeChip(scope: model.scope, onClose: actions.widenScope)
-                    }
-                    SearchField(text: $model.query, placeholder: "名前かパスで絞り込む（.pngで拡張子）")
-                    scopeHint
+                    SearchField(text: $model.query, placeholder: "名前で絞り込む（.pngで拡張子、/でフォルダ）")
                 }
-                .padding(.leading, 10).padding(.trailing, 6)
+                .padding(.horizontal, 10)
                 .frame(height: PanelLayout.fieldHeight)
                 .background(Capsule().fill(Color.primary.opacity(0.08)))
             } else {
@@ -130,19 +135,45 @@ struct PanelView: View {
         .help("名前かパスで絞り込む（⌘F）")
     }
 
-    /// 検索欄の右の案内。⌘Fで切り替える先
-    @ViewBuilder
-    private var scopeHint: some View {
-        if let other = model.otherScope {
-            HStack(spacing: 4) {
-                keycap("⌘F")
-                Text(other == .home ? "ホーム全体" : "「\(other.label)」に戻す")
+    // MARK: - 範囲の帯
+
+    /// 検索中だけ、ツールバーの下に出す。Finderの検索と同じく、始めた場所とホームをタブで並べ、語があれば当たった件数を添える。
+    /// 選んでいないほうのタブを押すか⌘Fで切り替える。始めた場所がホームなら、ホームのタブだけ
+    private var scopeBar: some View {
+        HStack(spacing: 4) {
+            Text("検索:").foregroundStyle(.secondary).padding(.trailing, 2)
+            if model.localScope != .home {
+                scopeTab(model.localScope)
             }
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .fixedSize()
+            scopeTab(.home)
+            Spacer(minLength: 8)
+            if model.otherScope != nil {
+                keycap("⌘F").font(.system(size: 11)).help("範囲を切り替える")
+            }
         }
+        .font(.system(size: 12))
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(height: PanelLayout.scopeBarHeight)
+    }
+
+    private func scopeTab(_ s: SearchScope) -> some View {
+        let on = model.scope == s
+        return HStack(spacing: 5) {
+            Image(systemName: s.symbol).font(.system(size: 11))
+            // タブは縮めずに出すので、長いフォルダ名はここで中央を省略する
+            Text(model.name(of: s).middleTruncated(max: 24)).fontWeight(on ? .semibold : .regular)
+            if let n = model.total(in: s) {
+                Text("\(n)").monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .foregroundStyle(on ? HierarchicalShapeStyle.primary : .secondary)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.12) : .clear))
+        .fixedSize()
+        .contentShape(Rectangle())
+        .onTapGesture { if !on { actions.toggleScope() } }
     }
 
     private func keycap(_ key: String) -> some View {
@@ -195,16 +226,26 @@ struct PanelView: View {
     private func columnView(_ index: Int) -> some View {
         let column = model.browser.columns[index]
         let recents = index == 1 && model.showsRecents
+        // その場で絞り込んでいる列は、当たった部分に色を付ける
+        let filtered = model.browser.filter?.column == index
+        let tokens = filtered ? highlightTokens : []
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if column.entries.isEmpty {
-                        Text("空のフォルダ").font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
+                        Group {
+                            if filtered {
+                                Text("「\(model.query.trimmingCharacters(in: .whitespaces))」に当たるものはありません\n⌘Fで\(Env.homeName)を探す")
+                            } else {
+                                Text("空のフォルダ")
+                            }
+                        }
+                        .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 20)
                     }
                     ForEach(Array(column.entries.enumerated()), id: \.element.id) { row, entry in
                         EntryRow(entry: entry, state: rowState(column: index, row: row),
                                  trailing: recents ? RelativeTime.short(since: RecentSort.date(added: entry.added, modified: entry.modified), now: model.now) : nil,
-                                 showsChevron: entry.isContainer)
+                                 showsChevron: entry.isContainer, tokens: tokens)
                             .overlay(RowMouseArea(onDown: { actions.select(index, row) },
                                                   onDoubleClick: { actions.open(entry) },
                                                   onDrag: { actions.drag(entry, $0) },
@@ -230,7 +271,7 @@ struct PanelView: View {
     private var searchResults: some View {
         let width = PanelLayout.size.width - PanelLayout.sidebarWidth - 1
         let previewWidth = ((width - CGFloat(PanelLayout.paneCount - 1)) / CGFloat(PanelLayout.paneCount)).rounded()
-        let tokens = FileIndex.tokens(model.query).map { String(decoding: $0, as: UTF8.self) }
+        let tokens = highlightTokens
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -256,7 +297,6 @@ struct PanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 0) { otherScopeRow }
         Divider()
         Group {
             if let e = model.current {
@@ -270,39 +310,18 @@ struct PanelView: View {
     }
 
     private var emptyMessage: String {
-        if model.index.isBuilding, model.scope != .recent { return "インデックスを作っています" }
-        return model.scope == .home ? "当てはまるファイルがありません" : "「\(model.scope.label)」の中には見つかりません"
+        model.index.isBuilding ? "インデックスを作っています" : "当てはまるファイルがありません"
     }
 
-    /// 結果の下に、もう一方の範囲での件数を出す。押すか⌘Fで切り替える
-    @ViewBuilder
-    private var otherScopeRow: some View {
-        if let other = model.otherScope, let n = model.otherTotal {
-            VStack(spacing: 0) {
-                Divider()
-                HStack(spacing: 0) {
-                    Text(other == .home ? "ホーム全体では" : "「\(other.label)」では")
-                    Text(" \(n) ").foregroundStyle(.primary).monospacedDigit()
-                    Text("件")
-                    Spacer(minLength: 8)
-                    keycap("⌘F")
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(height: PanelLayout.otherScopeHeight)
-                .background(Color(nsColor: .windowBackgroundColor))
-                .contentShape(Rectangle())
-                .onTapGesture { actions.toggleScope() }
-            }
-        }
+    /// 色を付ける語。`/`（フォルダだけ）は、パスの区切りに色が付くので外す
+    private var highlightTokens: [String] {
+        FileIndex.tokens(model.query).filter { !FileIndex.isFolderToken($0) }.map { String(decoding: $0, as: UTF8.self) }
     }
 
     private func rowState(column: Int, row: Int) -> EntryRow.State {
         guard model.browser.columns[column].selection == row else { return .plain }
         // 検索中は、キー操作の対象が検索結果なので、場所の行は青くしない
-        return model.browser.focus == column && !model.isSearching ? .focused : .selected
+        return model.browser.focus == column && !model.showsResults ? .focused : .selected
     }
 
     // MARK: - パスと知らせ
@@ -341,31 +360,6 @@ struct PanelView: View {
     }
 }
 
-/// 検索欄の左に出す、範囲のチップ。×でホーム全体に広げる
-struct ScopeChip: View {
-    let scope: SearchScope
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: scope.symbol).font(.system(size: 11))
-            // チップは縮めずに出すので、長いフォルダ名はここで中央を省略する
-            Text(scope.label.middleTruncated(max: 24)).lineLimit(1)
-            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                .frame(width: 16, height: 16)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onClose)
-                .help("ホーム全体に広げる（欄が空のときのBackspaceでも同じ）")
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(Color.accentColor)
-        .padding(.leading, 7).padding(.trailing, 3)
-        .frame(height: 22)
-        .background(Capsule().fill(Color.accentColor.opacity(0.15)))
-        .fixedSize()
-    }
-}
-
 /// 列の1行
 struct EntryRow: View {
     enum State { case plain, selected, focused }
@@ -374,11 +368,13 @@ struct EntryRow: View {
     let state: State
     let trailing: String?
     let showsChevron: Bool
+    /// その場で絞り込んでいるときに、名前の当たった部分に色を付ける語
+    var tokens: [String] = []
 
     var body: some View {
         HStack(spacing: 7) {
             icon
-            Text(entry.name).lineLimit(1).truncationMode(.middle)
+            Text(tokens.isEmpty ? AttributedString(entry.name) : ResultRow.highlighted(entry.name, tokens: tokens)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             if let trailing {
                 Text(trailing).font(.system(size: 11)).foregroundStyle(state == .focused ? Color.white.opacity(0.8) : Color.secondary)

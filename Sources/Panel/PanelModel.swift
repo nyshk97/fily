@@ -13,13 +13,15 @@ final class PanelModel: ObservableObject {
     @Published private(set) var scope: SearchScope = .home
     /// 検索欄を出したときにいた場所。ホーム全体に広げたあと、⌘Fでここに戻す
     @Published private(set) var localScope: SearchScope = .home
-    /// もう一方の範囲（`otherScope`）で当たる件数。結果の下の「ホーム全体ではN件」に出す
-    @Published private(set) var otherTotal: Int?
+    /// 検索欄を出したときに、今いる場所の中身を出していた列。範囲が今いる場所のときは、この列をその場で絞り込む。
+    /// 始めた場所がホームならnil（列は絞り込まず、ホーム全体を探す）
+    private(set) var searchColumn: Int?
     /// 隠しファイルを列に出すか（⌘⇧.で切り替える。次に開いたときも同じ）
     @Published private(set) var showHidden = UserDefaults.standard.bool(forKey: "showHidden")
-    /// 検索結果（上から200件）
+    /// ホーム全体の検索結果（上から200件）。範囲がホーム全体のときだけ、列の代わりに出す
     @Published private(set) var results: [FileEntry] = []
-    @Published private(set) var resultTotal = 0
+    /// ホーム全体で当たる件数。範囲の帯のホームのタブに出す。まだ数えていなければnil
+    @Published private(set) var homeTotal: Int?
     @Published private(set) var resultSelection = 0
     /// 経過時間の表示の基準。開いたときに決める
     @Published private(set) var now = Date()
@@ -27,16 +29,6 @@ final class PanelModel: ObservableObject {
     @Published private(set) var notice: String?
     let thumbnails = ThumbnailStore()
     let index: HomeIndex
-
-    /// 範囲の中身をどこから探すか
-    private enum Source {
-        /// インデックス。`folder`はホームから見たパスで、nilならホーム全体
-        case index(folder: String?)
-        /// 手元の一覧（「最近」と、インデックスに入れないフォルダの中身）。語は`base`より下の部分に当てる
-        case list([FileEntry], base: String)
-    }
-    /// `localScope`の中身の探し方。検索欄を出したときに決める
-    private var localSource: Source = .index(folder: nil)
 
     private let searchQueue = DispatchQueue(label: "fily.search", qos: .userInitiated)
     private let generationLock = NSLock()
@@ -46,8 +38,27 @@ final class PanelModel: ObservableObject {
         self.index = index
     }
 
-    /// 検索欄に語があるか。あるときは、列の代わりに検索結果を出す
+    /// 検索欄に語があるか
     var isSearching: Bool { searchActive && !FileIndex.tokens(query).isEmpty }
+
+    /// 列の代わりに、ホーム全体の検索結果を出すか。範囲が今いる場所のときは、列をその場で絞り込むので出さない
+    var showsResults: Bool { isSearching && scope == .home }
+
+    /// 範囲の名前。ホームは、場所の一覧と同じ名前（`Env.homeName`）で出す
+    func name(of s: SearchScope) -> String { s == .home ? Env.homeName : s.label }
+
+    /// 範囲の帯のタブに出す件数。今いる場所は絞り込んだ列の行の数、ホームはインデックスで当たった数。語がないときと、まだ数えていないときはnil
+    func total(in s: SearchScope) -> Int? {
+        guard isSearching else { return nil }
+        if s == .home { return homeTotal }
+        guard let f = browser.filter, browser.columns.indices.contains(f.column) else { return nil }
+        return browser.columns[f.column].entries.count
+    }
+
+    /// 列`column`の行を押したとき、先に検索をやめるか。今いる場所より左（場所の一覧など）を押したら、別の場所へ移るのでやめる
+    func endsSearchOnSelect(column: Int) -> Bool {
+        searchActive && column < (searchColumn ?? 1)
+    }
 
     /// ⌘Fで切り替える先。今がホーム全体なら始めた場所、そうでなければホーム全体。始めた場所がホームなら、ない
     var otherScope: SearchScope? {
@@ -59,7 +70,7 @@ final class PanelModel: ObservableObject {
 
     /// 選んでいるもの
     var current: FileEntry? {
-        isSearching ? (results.indices.contains(resultSelection) ? results[resultSelection] : nil) : browser.current
+        showsResults ? (results.indices.contains(resultSelection) ? results[resultSelection] : nil) : browser.current
     }
 
     /// 列1が「最近」の一覧か（経過時間を出すかどうかに使う）
@@ -77,7 +88,7 @@ final class PanelModel: ObservableObject {
     func beginSearch() {
         let s = SearchScope.of(browser.location, home: Env.home, recentPath: Places.recentPath)
         localScope = s
-        localSource = source(for: s)
+        searchColumn = s == .home ? nil : browser.locationColumn
         scope = s
         searchActive = true
         runSearch()
@@ -90,40 +101,23 @@ final class PanelModel: ObservableObject {
         runSearch()
     }
 
-    /// ホーム全体に広げる（欄が空のときのBackspace・チップの×）
+    /// ホーム全体に広げる（欄が空のときのBackspace）
     func widenScope() {
         guard searchActive, scope != .home else { return }
         scope = .home
         runSearch()
     }
 
-    /// 検索をやめて、打つ前にいた場所に戻る
+    /// 検索をやめる。絞り込んでいた列は元の中身に戻し、選んでいたものは選んだまま
     func endSearch() {
         searchActive = false
         scope = .home
         localScope = .home
-        localSource = .index(folder: nil)
         query = ""
-        otherTotal = nil
-    }
-
-    /// 範囲の中身の探し方。フォルダは、インデックスに中身が入っていればインデックスで探し（下の階層も含む）、
-    /// 入っていなければ（`node_modules`の中、深い場所のリンクの先など）、そのフォルダの直下だけを絞る
-    private func source(for s: SearchScope) -> Source {
-        let home = Env.home
-        switch s {
-        case .home:
-            return .index(folder: nil)
-        case .recent:
-            return .list(Places.recents(), base: home)
-        case .folder(let path, _, _):
-            if path.hasPrefix(home + "/") {
-                let relative = String(path.dropFirst(home.count + 1))
-                if index.index.contains(under: relative) { return .index(folder: relative) }
-            }
-            let list = DirectoryLister.entries(in: path, showHidden: showHidden).sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
-            return .list(list, base: path)
-        }
+        browser.clearFilter(loader: load)
+        searchColumn = nil
+        results = []
+        homeTotal = nil
     }
 
     func toggleHidden() {
@@ -133,7 +127,7 @@ final class PanelModel: ObservableObject {
     }
 
     func moveVertical(_ delta: Int) {
-        if isSearching {
+        if showsResults {
             guard !results.isEmpty else { return }
             resultSelection = max(0, min(results.count - 1, resultSelection + delta))
         } else {
@@ -159,7 +153,7 @@ final class PanelModel: ObservableObject {
         return generation
     }
 
-    /// 別のスレッドで探す。次の文字が打たれたら、前の検索は途中でやめる
+    /// 今いる場所の列はその場で絞り込み、ホーム全体は別のスレッドで探す。次の文字が打たれたら、前の検索は途中でやめる
     private func runSearch() {
         generationLock.lock()
         generation += 1
@@ -167,50 +161,34 @@ final class PanelModel: ObservableObject {
         generationLock.unlock()
         let q = query
         guard isSearching else {
+            browser.clearFilter(loader: load)
             results = []
-            resultTotal = 0
+            homeTotal = nil
             resultSelection = 0
-            otherTotal = nil
             return
         }
-        let main = scope == localScope ? localSource : .index(folder: nil)
-        let other: Source? = otherScope.map { $0 == localScope ? localSource : .index(folder: nil) }
+        // 今いる場所は、列の中身を名前で絞るだけ（並びは列のまま、下の階層は探さない）
+        if let c = searchColumn { browser.applyFilter(q, column: c, loader: load) }
+        // ホーム全体は、範囲が今いる場所のときも、タブの件数のために探す
         let scopeLabel = scope.label
         searchQueue.async { [weak self] in
             guard let self else { return }
             let t0 = Date()
-            guard let r = self.find(q, in: main, limit: 200, generation: g) else { return }
-            // もう一方の範囲は件数だけが必要
-            var otherCount: Int?
-            if let other {
-                guard let o = self.find(q, in: other, limit: 1, generation: g) else { return }
-                otherCount = o.total
-            }
-            let ms = Date().timeIntervalSince(t0) * 1000
-            DispatchQueue.main.async {
-                guard self.currentGeneration() == g else { return }
-                self.results = r.items
-                self.resultTotal = r.total
-                self.otherTotal = otherCount
-                self.resultSelection = 0
-                Log.write("search.done scope=\(scopeLabel) tokens=\(FileIndex.tokens(q).count) total=\(r.total) other=\(otherCount.map(String.init) ?? "-") ms=\(String(format: "%.1f", ms))")
-            }
-        }
-    }
-
-    /// 1つの範囲で探す。途中で次の文字が打たれたらnil
-    private func find(_ q: String, in source: Source, limit: Int, generation g: Int) -> (items: [FileEntry], total: Int)? {
-        switch source {
-        case .index(let folder):
-            guard let r = index.index.search(q, under: folder, limit: limit, isCancelled: { self.currentGeneration() != g }) else { return nil }
+            guard let r = self.index.index.search(q, limit: 200, isCancelled: { self.currentGeneration() != g }) else { return }
             let home = Env.home
             let entries = r.items.map { item in
                 FileEntry(path: home + "/" + item.path, name: (item.path as NSString).lastPathComponent,
                           kind: item.isDirectory ? .folder : .file, added: nil, modified: Date(timeIntervalSince1970: item.modified))
             }
-            return (entries, r.total)
-        case .list(let entries, let base):
-            return EntryFilter.filter(entries, query: q, base: base, limit: limit)
+            let ms = Date().timeIntervalSince(t0) * 1000
+            DispatchQueue.main.async {
+                guard self.currentGeneration() == g else { return }
+                self.results = entries
+                self.homeTotal = r.total
+                self.resultSelection = 0
+                let local = self.total(in: self.localScope).map(String.init) ?? "-"
+                Log.write("search.done scope=\(scopeLabel) tokens=\(FileIndex.tokens(q).count) home=\(r.total) local=\(local) ms=\(String(format: "%.1f", ms))")
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 
-/// 検索の範囲（純粋な値）。⌘Fで検索欄を出すと、今いる場所が範囲になる。もう一度⌘Fを押すとホーム全体に広がる
+/// 検索の範囲（純粋な値）。⌘Fで検索欄を出すと、今いる場所が範囲になる。もう一度⌘Fを押すとホーム全体に広がる。
+/// 画面では、ホームは場所の一覧と同じ名前（ユーザー名）で出す（`PanelModel.name(of:)`）
 enum SearchScope: Equatable {
     case home
     /// 「最近」の一覧の中
@@ -8,16 +9,16 @@ enum SearchScope: Equatable {
     /// フォルダの中（下の階層も含む）。`symbol`は、場所の一覧から選んだときのアイコン。フォルダならnil
     case folder(path: String, name: String, symbol: String?)
 
-    /// チップと案内に出す名前
+    /// 範囲の帯のタブに出す名前。ホームだけは、画面ではユーザー名に置き換える
     var label: String {
         switch self {
-        case .home: return "ホーム全体"
+        case .home: return "ホーム"
         case .recent: return "最近"
         case .folder(_, let name, _): return name
         }
     }
 
-    /// チップに出すアイコン（SF Symbols）
+    /// 範囲の帯のタブに出すアイコン（SF Symbols）
     var symbol: String {
         switch self {
         case .home: return "house"
@@ -36,32 +37,22 @@ enum SearchScope: Equatable {
     }
 }
 
-/// 手元にある一覧（「最近」、インデックスに入れないフォルダの中身）を、インデックスの検索と同じルールで絞る（純粋関数）
-enum EntryFilter {
-    /// すべての語を含むものを返す。語は`base`より下の部分のパスに当て、拡張子の語（`.png`）は名前の末尾に当てる。
-    /// 並びは、すべての語が名前に含まれるものが先で、その中では渡した順のまま
-    static func filter(_ entries: [FileEntry], query: String, base: String, limit: Int = 200) -> (items: [FileEntry], total: Int) {
-        let toks = FileIndex.tokens(query)
-        guard !toks.isEmpty else { return ([], 0) }
-        let words = toks.filter { !FileIndex.isExtension($0) }
-        let exts = toks.filter(FileIndex.isExtension)
-        var inName: [FileEntry] = [], inPath: [FileEntry] = []
-        for e in entries {
-            let name = FileIndex.normalize(e.name)
-            if !exts.isEmpty {
-                guard e.kind == .file, exts.allSatisfy({ name.endsWithBytes($0) }) else { continue }
+/// その場の絞り込み（純粋関数）。今いる場所の列を、名前が語に当たるものだけにするのに使う
+enum NameFilter {
+    /// すべての語が名前に含まれるか。大文字小文字とNFC・NFDの違いは無視する。
+    /// 拡張子の語（`.png`）は名前の末尾に当ててフォルダには当てず、`/`だけの語はフォルダ（場所を含む）だけを残す
+    static func matches(_ entry: FileEntry, tokens: [[UInt8]]) -> Bool {
+        let name = FileIndex.normalize(entry.name)
+        for t in tokens {
+            if FileIndex.isFolderToken(t) {
+                guard entry.isContainer else { return false }
+            } else if FileIndex.isExtension(t) {
+                guard entry.kind == .file, name.endsWithBytes(t) else { return false }
+            } else {
+                guard name.containsBytes(t) else { return false }
             }
-            let below = FileIndex.normalize(relative(e.path, to: base))
-            guard words.allSatisfy({ below.containsBytes($0) }) else { continue }
-            if words.allSatisfy({ name.containsBytes($0) }) { inName.append(e) } else { inPath.append(e) }
         }
-        let all = inName + inPath
-        return (Array(all.prefix(limit)), all.count)
-    }
-
-    /// `base`より下の部分。`base`の下になければ、そのまま
-    static func relative(_ path: String, to base: String) -> String {
-        path.hasPrefix(base + "/") ? String(path.dropFirst(base.count + 1)) : path
+        return true
     }
 }
 

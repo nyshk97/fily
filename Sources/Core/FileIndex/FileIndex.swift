@@ -53,6 +53,11 @@ final class FileIndex {
         token.count > 1 && token[0] == UInt8(ascii: ".")
     }
 
+    /// `/`だけの語は、フォルダだけを残す印。パスの区切りには当てない
+    static func isFolderToken(_ token: [UInt8]) -> Bool {
+        token == [UInt8(ascii: "/")]
+    }
+
     // MARK: - 足す・消す
 
     func add(_ items: [Item]) {
@@ -157,11 +162,15 @@ final class FileIndex {
     // MARK: - 探す
 
     /// すべての語を含むものを返す。すべての語が名前に含まれるものが先で、その中では変更日時の新しい順。
+    /// `/`だけの語があれば、フォルダだけを返す。
     /// `folder`（ホームから見たパス）を渡すと、そのフォルダの下にあるものだけを返し、語はフォルダより下の部分にだけ当てる。
     /// `isCancelled`がtrueを返したら、途中でやめてnilを返す
     func search(_ query: String, under folder: String? = nil, limit: Int = 200, isCancelled: () -> Bool = { false }) -> Result? {
-        let toks = Self.tokens(query)
-        guard !toks.isEmpty else { return Result(items: [], total: 0) }
+        let all = Self.tokens(query)
+        guard !all.isEmpty else { return Result(items: [], total: 0) }
+        let foldersOnly = all.contains(where: Self.isFolderToken)
+        let toks = all.filter { !Self.isFolderToken($0) }
+        if toks.isEmpty { return folders(under: folder, limit: limit) }
         // いちばん長い語がいちばん当たりにくいので、それで全体を探し、残りの語は当たった件の中だけで確認する
         let order = toks.sorted { $0.count > $1.count }
         let first = order[0], rest = Array(order.dropFirst())
@@ -217,6 +226,7 @@ final class FileIndex {
                         below = start + scope.count
                     }
                     let isDirectory = flags[i] & 1 != 0
+                    if foldersOnly, !isDirectory { continue }
                     func hasSuffix(_ t: [UInt8]) -> Bool {
                         guard !isDirectory, end - below >= t.count else { return false }
                         for k in 0..<t.count where h[end - t.count + k] != t[k] { return false }
@@ -251,16 +261,31 @@ final class FileIndex {
         return Result(items: top.sorted().map { itemLocked(Int($0)) }, total: total)
     }
 
-    /// `folder`（ホームから見たパス）の下に、1件でも入っているか。インデックスに入れないフォルダかどうかを見分けるのに使う
-    func contains(under folder: String) -> Bool {
-        let needle: [UInt8] = [0] + Self.normalize(folder) + [UInt8(ascii: "/")]
+    /// `/`だけで探したとき。フォルダをすべて、変更日時の新しい順に返す
+    private func folders(under folder: String?, limit: Int) -> Result {
+        let scope: [UInt8] = folder.map { $0.isEmpty ? [] : Self.normalize($0) + [UInt8(ascii: "/")] } ?? []
         lock.lock(); defer { lock.unlock() }
-        var from = 0
-        while let pos = Self.find(needle, in: hay, from: from) {
-            if flags[indexLocked(ofHayPosition: pos + 1)] & 2 == 0 { return true }
-            from = pos + 1
+        var top = TopK(limit: limit)
+        var total = 0
+        let n = hayStart.count
+        hay.withUnsafeBufferPointer { h in
+            for i in 0..<n where flags[i] & 3 == 1 { // フォルダで、消していないもの
+                if !scope.isEmpty {
+                    let start = Int(hayStart[i])
+                    let end = i + 1 < n ? Int(hayStart[i + 1]) - 1 : h.count - 1
+                    guard end - start > scope.count else { continue }
+                    var inside = true
+                    for k in 0..<scope.count where h[start + k] != scope[k] {
+                        inside = false
+                        break
+                    }
+                    guard inside else { continue }
+                }
+                total += 1
+                top.insert(index: Int32(i), rank: 0, modified: modified[i])
+            }
         }
-        return false
+        return Result(items: top.sorted().map { itemLocked(Int($0)) }, total: total)
     }
 
     /// `needle`が`hay[from..<to]`の中で最初に現れる位置

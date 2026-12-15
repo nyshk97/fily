@@ -17,9 +17,20 @@ struct ColumnBrowser {
         case empty
     }
 
+    /// その場の絞り込み（docs/mocks/filter-in-place.htmlの「A」）。列`column`を、名前が語に当たるものだけにしている
+    struct Filter: Equatable {
+        let column: Int
+        /// 絞り込む前の中身
+        var all: [FileEntry]
+        /// 絞り込む前に選んでいたもの。当たるものがない状態でやめたとき、これを選び直す
+        let originalSelection: String?
+        var tokens: [[UInt8]]
+    }
+
     private(set) var columns: [Column] = []
     /// キー操作の対象の列
     private(set) var focus = 0
+    private(set) var filter: Filter?
 
     /// 選んでいるもの（フォーカスのある列の選択）
     var current: FileEntry? { columns.indices.contains(focus) ? columns[focus].selected : nil }
@@ -30,8 +41,15 @@ struct ColumnBrowser {
         return focus == 0 ? columns[0].selected : columns[focus - 1].selected
     }
 
+    /// 今いる場所の中身を出している列。場所の一覧にいるときは、選んでいる場所の中身の列
+    var locationColumn: Int? {
+        let c = max(focus, 1)
+        return columns.indices.contains(c) ? c : nil
+    }
+
     /// 開くたびに呼ぶ。場所の先頭（「最近」）を選び、その中身の先頭にフォーカスを置く
     mutating func reset(places: [FileEntry], loader: (FileEntry) -> [FileEntry]) {
+        filter = nil
         columns = [Column(entries: places, selection: places.isEmpty ? nil : 0)]
         focus = 0
         sync(0, loader: loader)
@@ -42,8 +60,10 @@ struct ColumnBrowser {
         }
     }
 
-    /// 列`i`の選択が変わったあとに呼ぶ。右の列を捨てて、選んだものがフォルダなら中身の列を足す
+    /// 列`i`の選択が変わったあとに呼ぶ。右の列を捨てて、選んだものがフォルダなら中身の列を足す。
+    /// 絞り込んでいる列を捨てたら、絞り込みも捨てる
     private mutating func sync(_ i: Int, loader: (FileEntry) -> [FileEntry]) {
+        if let f = filter, f.column > i { filter = nil }
         columns.removeSubrange((i + 1)...)
         if let e = columns[i].selected, e.isContainer {
             columns.append(Column(entries: loader(e), selection: nil))
@@ -88,13 +108,51 @@ struct ColumnBrowser {
         sync(column, loader: loader)
     }
 
-    /// 中身を読み直す（開き直したとき・ファイルが増減したとき）。選択は、同じパスがあれば保つ
+    // MARK: - その場の絞り込み
+
+    /// 列`column`を、名前が語に当たるものだけにする。並びは列のまま。
+    /// 選んでいたものが残れば選んだまま（右の列もそのまま）、消えたら先頭を選ぶ。語がなければ元に戻す
+    mutating func applyFilter(_ query: String, column: Int, loader: (FileEntry) -> [FileEntry]) {
+        let tokens = FileIndex.tokens(query)
+        guard !tokens.isEmpty else { clearFilter(loader: loader); return }
+        if let f = filter, f.column != column { clearFilter(loader: loader) }
+        guard columns.indices.contains(column) else { return }
+        if filter == nil {
+            filter = Filter(column: column, all: columns[column].entries, originalSelection: columns[column].selected?.path, tokens: tokens)
+        }
+        filter?.tokens = tokens
+        let kept = columns[column].selected?.path
+        let entries = filter!.all.filter { NameFilter.matches($0, tokens: tokens) }
+        columns[column].entries = entries
+        columns[column].selection = kept.flatMap { p in entries.firstIndex { $0.path == p } } ?? (entries.isEmpty ? nil : 0)
+        focus = column
+        if columns[column].selected?.path != kept || kept == nil { sync(column, loader: loader) }
+    }
+
+    /// 絞り込みをやめて、列を元の中身に戻す。選んでいたものは選んだまま。当たるものがなかったときは、絞り込む前の選択に戻す
+    mutating func clearFilter(loader: (FileEntry) -> [FileEntry]) {
+        guard let f = filter else { return }
+        filter = nil
+        guard columns.indices.contains(f.column) else { return }
+        let c = f.column
+        let selected = columns[c].selected?.path
+        columns[c].entries = f.all
+        columns[c].selection = (selected ?? f.originalSelection).flatMap { p in f.all.firstIndex { $0.path == p } }
+        if selected == nil { sync(c, loader: loader) }
+    }
+
+    /// 中身を読み直す（開き直したとき・ファイルが増減したとき）。選択は、同じパスがあれば保つ。絞り込んでいる列は、読み直した中身を絞り直す
     mutating func reload(loader: (FileEntry) -> [FileEntry]) {
         guard columns.count > 1 else { return }
         for i in 1..<columns.count {
             guard let parent = columns[i - 1].selected, parent.isContainer else { break }
             let old = columns[i].selected?.path
-            let entries = loader(parent)
+            var entries = loader(parent)
+            if var f = filter, f.column == i {
+                f.all = entries
+                filter = f
+                entries = entries.filter { NameFilter.matches($0, tokens: f.tokens) }
+            }
             columns[i].entries = entries
             if let old {
                 if let j = entries.firstIndex(where: { $0.path == old }) {
