@@ -3,7 +3,7 @@
 # 使い方: scripts/install-app.sh Debug|Release
 #
 # 常駐アプリは旧プロセスが残っていると open しても新ビルドが起動しない（偽 pass する）ので、
-# 終了を待ってから差し替える。dev も /Applications の固定パスに置くのは、TCC（アクセシビリティ）の
+# 終了を待ってから差し替える。dev も /Applications の固定パスに置くのは、TCC（フルディスクアクセス）の
 # 許可をパスと署名で安定させるため。
 set -euo pipefail
 cd "$(dirname "$0")/.."

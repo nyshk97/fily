@@ -44,11 +44,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             item.target = self
             menu.addItem(item)
         }
-        if !Permissions.hasAccessibility {
-            let item = NSMenuItem(title: "⚠︎ アクセシビリティを許可する（貼り付けに必要）…", action: #selector(openAccessibility(_:)), keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
-        }
         menu.addItem(.separator())
 
         let version = NSMenuItem(title: Env.versionLabel, action: nil, keyEquivalent: "")
@@ -72,7 +67,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func openPanel(_ sender: Any?) { app.openPanel() }
     @objc private func openFullDiskAccess(_ sender: Any?) { Permissions.openFullDiskAccessSettings() }
-    @objc private func openAccessibility(_ sender: Any?) { Permissions.openAccessibilitySettings() }
     @objc private func showAbout(_ sender: Any?) { app.showAbout() }
     #if !DEBUG
     @objc private func checkForUpdates(_ sender: Any?) { app.checkForUpdates() }

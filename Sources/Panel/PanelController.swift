@@ -42,7 +42,7 @@ extension NSScreen {
 }
 
 enum CloseReason: String {
-    case escape, toggle, lostFocus, dropped, paste, opened, copied, hook
+    case escape, toggle, lostFocus, dropped, opened, copied, hook
 }
 
 /// パネルの開閉・キー操作・ドラッグ
@@ -287,7 +287,8 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             if quickLooking || quickLookPending { toggleQuickLook() } else if searching { endSearch() } else { close(.escape) }
             return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            if flags.isEmpty { perform(.paste); return true }
+            // Enterだけでは何もしない。テキストの入力欄にも渡さない
+            if flags.isEmpty { return true }
             if flags == .command { perform(.open); return true }
             return false
         case kVK_Space where flags.isEmpty:
@@ -351,7 +352,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     // MARK: - 渡す操作
 
     enum Action: String {
-        case paste, open, copyPath, reveal, quickLook
+        case open, copyPath, reveal, quickLook
     }
 
     /// 選んでいるものに対して行う。場所の行（「最近」など）は対象にしない
@@ -361,9 +362,6 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         Log.write("action.\(action.rawValue) name=\(entry.name)")
         let url = URL(fileURLWithPath: entry.path)
         switch action {
-        case .paste:
-            close(.paste)
-            Paster.pasteFile(entry.path)
         case .open:
             close(.opened)
             NSWorkspace.shared.open(url)
@@ -425,7 +423,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     /// プレビューの列のサムネイルの位置（画面座標）。Quick Lookが、ここから広がってここへ戻る。出していなければ`.zero`
     private func previewFrameOnScreen() -> NSRect {
         let f = panel.frame
-        let top = (model.searchActive ? PanelLayout.searchHeight + 1 : 0) + 12
+        let top = PanelLayout.toolbarHeight + 1 + 12
         let area = PanelLayout.size.width - PanelLayout.sidebarWidth - 1
         let paneWidth = (area - CGFloat(PanelLayout.paneCount - 1)) / CGFloat(PanelLayout.paneCount)
         var x: CGFloat
@@ -588,7 +586,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
 
     #if DEBUG
     /// `--open [x,y]`（ホットキーと同じ処理。座標はAppKitの画面座標）/ `--show [x,y]`（キー入力を取らずに表示だけ）/
-    /// `--hide` / `--key down|up|left|right|escape|space|backspace|hidden` / `--search` / `--action paste|open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
+    /// `--hide` / `--key down|up|left|right|escape|space|backspace|hidden` / `--search` / `--action open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
     /// `--dump <json>` / `--snapshot <png>`
     func runHookCommands(_ args: [String]) {
         var queue = args
@@ -701,7 +699,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             switch pane {
             case .column(let c):
                 let rows: [[Int]] = browser.columns[c].entries.indices.prefix(11).map { r in
-                    let yFromTop = (model.searchActive ? PanelLayout.searchHeight + 1 : 0) + PanelLayout.panePadding + CGFloat(r) * PanelLayout.rowHeight + PanelLayout.rowHeight / 2
+                    let yFromTop = PanelLayout.toolbarHeight + 1 + PanelLayout.panePadding + CGFloat(r) * PanelLayout.rowHeight + PanelLayout.rowHeight / 2
                     return [Int(x0 + paneWidth / 2), Int(primaryHeight - (f.maxY - yFromTop))]
                 }
                 paneInfo.append(["kind": "column", "column": c, "rowCenters": rows])
@@ -722,14 +720,12 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "frameTopLeft": [Int(f.minX), Int(primaryHeight - f.maxY)],
             "appActive": NSApp.isActive,
             "front": Self.frontID(),
-            "pasteHint": model.pasteHint.text,
             "dragging": dragging,
             "quickLooking": quickLooking,
             "quickLookVisible": QLPreviewPanel.sharedPreviewPanelExists() && (QLPreviewPanel.shared()?.isVisible ?? false),
             "lastAction": lastAction,
             "lastToast": Toast.lastMessage,
             "fullDiskAccess": Permissions.hasFullDiskAccess,
-            "accessibility": Permissions.hasAccessibility,
             "pasteboardFiles": (NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map(\.path),
             "pasteboardString": NSPasteboard.general.string(forType: .string) ?? "",
             "lastDrag": lastDrag,

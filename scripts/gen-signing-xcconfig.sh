@@ -4,7 +4,7 @@
 # ハッシュ固定の目的（TCC 権限の安定）は各マシン内で保たれる。
 #
 # dev（Debug）も Developer ID Application で署名する。Apple Development は 1 年で失効し、
-# 再発行で CN が変わるとアクセシビリティ許可が外れるため。
+# 再発行で CN が変わるとフルディスクアクセスの許可が外れるため。
 #
 # keychain に触るので、会社貸与 PC では Claude Code のセッションから実行しない（自分の Terminal で叩く）。
 set -euo pipefail

@@ -44,28 +44,17 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 | `--show [x,y]` | キー入力も入力ソースも取らずに、表示だけする |
 | `--hide` | 閉じる |
 | `--key down\|up\|left\|right\|escape\|space\|backspace\|hidden` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.と同じ |
-| `--search` | 虫眼鏡・⌘Fと同じ。検索欄を出していなければ、今いる場所を範囲にして出し、出していれば範囲を切り替える |
+| `--search` | 検索欄を押す・⌘Fと同じ。検索していなければ、今いる場所を範囲にして出し、出していれば範囲を切り替える |
 | `--select <列>,<行>` | クリックと同じ選び方をする。列0が場所の一覧 |
 | `--query <文字列>` | 検索欄を出して、語を入れる。結果は別のスレッドで出るので、続けて`--dump`する |
-| `--action paste\|open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に貼る・開く |
+| `--action open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に開く |
 | `--reload` | 列の中身を読み直す |
 | `--appearance light\|dark\|system` | パネルの見た目を切り替える |
-| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・もう一方の件数の`otherTotal`）・インデックスの件数・権限・ペーストボード・Enterの案内の文言（`pasteHint`）・最後の操作 |
+| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・もう一方の件数の`otherTotal`）・インデックスの件数・権限・ペーストボード・最後の操作 |
 | `--dump-index <txt>` | インデックスに入っているパスをすべて書き出す |
 | `--snapshot <png>` | パネルを画像で保存する |
 
 `--show`と`--dump`と`--snapshot`は、フォーカスを取らないので、人が作業中でも使える。
-
-## Enterの案内（ペーストする先）
-
-前面にしたいアプリを`osascript`で前面にしてから`--show`し、`--dump`の`front`と`pasteHint`を見る。`--show`はFilyを前面にしないので、そのアプリがペーストする先のまま残る。見た目は`--snapshot`の画像の下端（2倍の画像なら、上から698pxより下）を切り出して見る。
-
-```sh
-osascript -e 'tell application "Finder" to activate'
-"$B" --show 300,900 --dump /tmp/fily.json --snapshot /tmp/fily.png   # pasteHintが「Finderにペースト」
-```
-
-許可がないときの「コピー」と、前面がFily自身のときの「ペースト」は、`PasteHintTests`で見る。
 
 ## 検索の範囲
 
@@ -121,8 +110,7 @@ Quick Lookの出し入れは、検証フックではなく、`desktop`系のツ�
 
 ## 人が確認するもの
 
-- フルディスクアクセスとアクセシビリティの許可（システム設定のスイッチ）
+- フルディスクアクセスの許可（システム設定のスイッチ）
 - MacBookの全画面のアプリでの、掴んで落とす操作の手触り
 - 内蔵だけのときと、内蔵 + Studio Displayのときの、パネルの出る位置
-- 普段渡しているアプリで、Enterで貼ったものがファイルとして受け取られるか
 - かなで変換している途中のEnter・⌃J・⌃Kが、IMEに渡るか

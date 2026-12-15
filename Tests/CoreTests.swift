@@ -429,34 +429,19 @@ final class SearchScopeTests: XCTestCase {
     }
 }
 
-final class PasteHintTests: XCTestCase {
-    func testNamesTheFrontApp() {
-        let h = PasteHint.of(frontName: "Slack", frontIsSelf: false, canPaste: true)
-        XCTAssertEqual(h, .paste(app: "Slack"))
-        XCTAssertEqual(h.text, "Slackにペースト") // 名前と「にペースト」の間を空けない
+final class MiddleTruncatedTests: XCTestCase {
+    func testKeepsShortStrings() {
+        XCTAssertEqual("ダウンロード".middleTruncated(max: 24), "ダウンロード")
+        XCTAssertEqual(String(repeating: "a", count: 24).middleTruncated(max: 24), String(repeating: "a", count: 24)) // ちょうどは省略しない
     }
 
-    func testWithoutAccessibilityItOnlyCopies() {
-        XCTAssertEqual(PasteHint.of(frontName: "Slack", frontIsSelf: false, canPaste: false), .copy)
-        XCTAssertEqual(PasteHint.copy.text, "コピー")
+    func testTruncatesTheMiddle() {
+        let s = "Adobe Photoshop Lightroom Classic".middleTruncated(max: 20)
+        XCTAssertEqual(s, "Adobe Pho…m Classic") // 前後9文字ずつと「…」で、20文字に収める
+        XCTAssertLessThanOrEqual(s.count, 20)
     }
 
-    func testNoNameWhenFrontIsUnknownOrSelf() {
-        XCTAssertEqual(PasteHint.of(frontName: nil, frontIsSelf: false, canPaste: true), .paste(app: nil))
-        XCTAssertEqual(PasteHint.of(frontName: "  ", frontIsSelf: false, canPaste: true), .paste(app: nil))
-        XCTAssertEqual(PasteHint.of(frontName: "Fily Dev", frontIsSelf: true, canPaste: true), .paste(app: nil))
-        XCTAssertEqual(PasteHint.paste(app: nil).text, "ペースト")
-    }
-
-    func testLongNamesAreTruncatedInTheMiddle() {
-        let fits = "Microsoft PowerPoint" // ちょうど20文字は省略しない
-        XCTAssertEqual(PasteHint.of(frontName: fits, frontIsSelf: false, canPaste: true), .paste(app: fits))
-        let long = PasteHint.of(frontName: "Adobe Photoshop Lightroom Classic", frontIsSelf: false, canPaste: true)
-        XCTAssertEqual(long, .paste(app: "Adobe Pho…m Classic")) // 前後9文字ずつと「…」で、20文字に収める
-        if case .paste(let app?) = long { XCTAssertLessThanOrEqual(app.count, PasteHint.maxNameLength) }
-    }
-
-    func testMiddleTruncatedCountsGraphemes() {
+    func testCountsGraphemes() {
         XCTAssertEqual("👨‍👩‍👧🏳️‍🌈ab".middleTruncated(max: 4), "👨‍👩‍👧🏳️‍🌈ab") // 書記素で4文字なので、そのまま
         XCTAssertEqual("👨‍👩‍👧🏳️‍🌈abc".middleTruncated(max: 4), "👨‍👩‍👧…c")
     }

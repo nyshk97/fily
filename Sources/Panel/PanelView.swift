@@ -4,12 +4,18 @@ import SwiftUI
 enum PanelLayout {
     static let size = CGSize(width: 720, height: 400)
     static let radius: CGFloat = 14
-    static let searchHeight: CGFloat = 42
+    /// 上のツールバー。今いる場所の名前と検索欄（docs/mocks/toolbar.htmlの「B」）
+    static let toolbarHeight: CGFloat = 44
+    /// ツールバーの中の検索欄
+    static let fieldHeight: CGFloat = 28
+    /// 検索していないときの検索欄の幅
+    static let idleFieldWidth: CGFloat = 200
     static let sidebarWidth: CGFloat = 148
     static let rowHeight: CGFloat = 26
     static let panePadding: CGFloat = 6
     static let pathBarHeight: CGFloat = 22
-    static let footerHeight: CGFloat = 26
+    /// フルディスクアクセスがないときだけ、パスの下に出す知らせ
+    static let noticeHeight: CGFloat = 26
     /// 検索結果の下の「ホーム全体ではN件」の行
     static let otherScopeHeight: CGFloat = 30
     /// 場所の一覧の右に並べる列の数
@@ -32,16 +38,53 @@ struct PanelActions {
     let drag: (FileEntry, NSEvent) -> Void
 }
 
-/// パネルの中身。左に場所の一覧、右に3つの列（docs/mocks/panel-columns.htmlの「D カラム + 場所」）
+/// パネルの中身。左に場所の一覧、右に3つの列（docs/mocks/panel-columns.htmlの「D カラム + 場所」）。
+/// Finderと同じく、場所の一覧は上から下まで通し、その右の上にツールバー、下にパスを置く（docs/mocks/toolbar.html）
 struct PanelView: View {
     @ObservedObject var model: PanelModel
     let actions: PanelActions
 
     var body: some View {
-        VStack(spacing: 0) {
-            // 検索欄は、虫眼鏡か⌘Fで出したときだけ
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            VStack(spacing: 0) {
+                toolbar
+                Divider()
+                HStack(spacing: 0) {
+                    if model.isSearching {
+                        searchResults
+                    } else {
+                        let panes = model.browser.panes(count: PanelLayout.paneCount, skipPlaces: true)
+                        ForEach(Array(panes.enumerated()), id: \.offset) { i, pane in
+                            if i > 0 { Divider() }
+                            paneView(pane).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                    }
+                }
+                Divider()
+                pathBar
+                if let notice = model.notice {
+                    Divider()
+                    noticeBar(notice)
+                }
+            }
+        }
+        .frame(width: PanelLayout.size.width, height: PanelLayout.size.height)
+        // 背景は透かさない。ライトとダークはシステムに合わせる
+        .background(Color(nsColor: .windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: PanelLayout.radius))
+        .overlay(RoundedRectangle(cornerRadius: PanelLayout.radius).strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+    }
+
+    // MARK: - ツールバー
+
+    /// 左に今いる場所の名前、右に検索欄。検索欄を押すか⌘Fで、ツールバー全体が入力欄になる
+    @ViewBuilder
+    private var toolbar: some View {
+        HStack(spacing: 8) {
             if model.searchActive {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     if model.scope != .home {
                         ScopeChip(scope: model.scope, onClose: actions.widenScope)
@@ -49,33 +92,38 @@ struct PanelView: View {
                     SearchField(text: $model.query, placeholder: "名前かパスで絞り込む（.pngで拡張子）")
                     scopeHint
                 }
-                .padding(.horizontal, 12)
-                .frame(height: PanelLayout.searchHeight)
-                Divider()
+                .padding(.leading, 10).padding(.trailing, 6)
+                .frame(height: PanelLayout.fieldHeight)
+                .background(Capsule().fill(Color.primary.opacity(0.08)))
+            } else {
+                // 名前は、⌘Fで検索したときの範囲と同じもの（キー操作の対象の列に中身を出している場所）
+                Text(model.browser.location?.name ?? "")
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                idleField
             }
-            HStack(spacing: 0) {
-                sidebar
-                Divider()
-                if model.isSearching {
-                    searchResults
-                } else {
-                    let panes = model.browser.panes(count: PanelLayout.paneCount, skipPlaces: true)
-                    ForEach(Array(panes.enumerated()), id: \.offset) { i, pane in
-                        if i > 0 { Divider() }
-                        paneView(pane).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    }
-                }
-            }
-            Divider()
-            pathBar
-            Divider()
-            footer
         }
-        .frame(width: PanelLayout.size.width, height: PanelLayout.size.height)
-        // 背景は透かさない。ライトとダークはシステムに合わせる
-        .background(Color(nsColor: .windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: PanelLayout.radius))
-        .overlay(RoundedRectangle(cornerRadius: PanelLayout.radius).strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+        .padding(.leading, model.searchActive ? 8 : 14).padding(.trailing, 8)
+        .frame(height: PanelLayout.toolbarHeight)
+    }
+
+    /// 検索していないときの検索欄。入力は受けず、押すと⌘Fと同じく検索を始める
+    private var idleField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+            Text("検索")
+            Spacer(minLength: 0)
+            keycap("⌘F").font(.system(size: 11))
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 10).padding(.trailing, 6)
+        .frame(width: PanelLayout.idleFieldWidth, height: PanelLayout.fieldHeight)
+        .background(Capsule().fill(Color.primary.opacity(0.08)))
+        .contentShape(Capsule())
+        .onTapGesture { actions.find() }
+        .help("名前かパスで絞り込む（⌘F）")
     }
 
     /// 検索欄の右の案内。⌘Fで切り替える先
@@ -101,10 +149,12 @@ struct PanelView: View {
 
     // MARK: - 場所
 
+    private static let sidebarLabelHeight: CGFloat = 20
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("場所").font(.system(size: 11)).foregroundStyle(.secondary)
-                .padding(.horizontal, 8).frame(height: 20)
+                .padding(.horizontal, 8).frame(height: Self.sidebarLabelHeight)
             if let places = model.browser.columns.first {
                 ForEach(Array(places.entries.enumerated()), id: \.element.id) { row, entry in
                     EntryRow(entry: entry, state: rowState(column: 0, row: row), trailing: nil, showsChevron: false)
@@ -113,7 +163,10 @@ struct PanelView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(PanelLayout.panePadding)
+        .padding(.horizontal, PanelLayout.panePadding)
+        .padding(.bottom, PanelLayout.panePadding)
+        // 上から下まで通す。最初の場所の行を、列の最初の行と同じ高さにそろえる
+        .padding(.top, PanelLayout.toolbarHeight + 1 + PanelLayout.panePadding - Self.sidebarLabelHeight)
         .frame(width: PanelLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(Color.primary.opacity(0.05))
@@ -246,7 +299,7 @@ struct PanelView: View {
         return model.browser.focus == column && !model.isSearching ? .focused : .selected
     }
 
-    // MARK: - パスと案内
+    // MARK: - パスと知らせ
 
     private var pathBar: some View {
         HStack(spacing: 4) {
@@ -270,77 +323,15 @@ struct PanelView: View {
         .frame(height: PanelLayout.pathBarHeight)
     }
 
-    @ViewBuilder
-    private var footer: some View {
-        if let notice = model.notice {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                Text(notice).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 11))
-            .padding(.horizontal, 12)
-            .frame(height: PanelLayout.footerHeight)
-        } else {
-            hints
-        }
-    }
-
-    private var hints: some View {
-        HStack(spacing: 12) {
-            pasteHint
-            hint("⌘↩", "開く")
-            hint("space", "Quick Look")
+    private func noticeBar(_ notice: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            Text(notice).lineLimit(1)
             Spacer(minLength: 0)
-            // 検索は、ここを押すか⌘Fで出す
-            HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass")
-                Text("⌘F")
-            }
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(model.searchActive ? 0.18 : 0.08)))
-            .contentShape(Rectangle())
-            .onTapGesture { actions.find() }
-            .help("名前かパスで絞り込む（⌘F）")
-            Text(Env.versionLabel)
         }
         .font(.system(size: 11))
-        .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
-        .frame(height: PanelLayout.footerHeight)
-    }
-
-    /// Enterの案内。ペーストする先のアプリを、アイコンと名前で出す（`docs/mocks/paste-target.html`の「B」）
-    @ViewBuilder
-    private var pasteHint: some View {
-        switch model.pasteHint {
-        case .paste(let app?):
-            HStack(spacing: 3) {
-                keyCap("↩")
-                if let icon = model.pasteIcon {
-                    Image(nsImage: icon).resizable().interpolation(.high)
-                        .frame(width: 14, height: 14)
-                        .padding(.leading, 1)
-                }
-                // 名前と「にペースト」は、間を空けずに1つの文字列にする
-                Text("\(Text(app).foregroundStyle(.primary))\(PasteHint.pasteSuffix)")
-            }
-        case .paste(nil), .copy:
-            hint("↩", model.pasteHint.text)
-        }
-    }
-
-    private func hint(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 3) {
-            keyCap(key)
-            Text(label)
-        }
-    }
-
-    private func keyCap(_ key: String) -> some View {
-        Text(key).foregroundStyle(.primary)
-            .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)))
+        .frame(height: PanelLayout.noticeHeight)
     }
 }
 
@@ -364,7 +355,7 @@ struct ScopeChip: View {
         .foregroundStyle(Color.accentColor)
         .padding(.leading, 7).padding(.trailing, 3)
         .frame(height: 22)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.15)))
+        .background(Capsule().fill(Color.accentColor.opacity(0.15)))
         .fixedSize()
     }
 }
@@ -592,7 +583,7 @@ struct SearchField: NSViewRepresentable {
         f.isBordered = false
         f.drawsBackground = false
         f.focusRingType = .none
-        f.font = .systemFont(ofSize: 15)
+        f.font = .systemFont(ofSize: 13)
         f.placeholderString = placeholder
         f.delegate = context.coordinator
         f.cell?.usesSingleLineMode = true

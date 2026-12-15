@@ -23,7 +23,7 @@ targets:
       - sdk: Carbon.framework
       - sdk: QuickLookThumbnailing.framework
       - sdk: Quartz.framework
-    # 署名を安定させないと、リビルドのたびにフルディスクアクセスとアクセシビリティの許可が外れる。
+    # 署名を安定させないと、リビルドのたびにフルディスクアクセスの許可が外れる。
     # CODE_SIGN_IDENTITYは証明書のハッシュで固定する。ハッシュはマシンごとに違うので、
     # scripts/gen-signing-xcconfig.sh（mise run signing）がkeychainから検出して書き出す（gitignoreの対象）。
     # xcconfigがなければ、scripts/ensure-signing-xcconfig.shがad-hoc署名のxcconfigを置く。

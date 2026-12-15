@@ -3,7 +3,7 @@ import Foundation
 /// 列・検索結果に出す1件（純粋な値）。`path`は、たどってきた側の絶対パス（シンボリックリンクは、リンクの側のパス）
 struct FileEntry: Equatable, Identifiable {
     enum Kind: Equatable {
-        /// 場所の一覧の行（「最近」など）。貼る・コピー・ドラッグの対象にしない
+        /// 場所の一覧の行（「最近」など）。開く・コピー・ドラッグの対象にしない
         case place(String)
         case folder
         case file
