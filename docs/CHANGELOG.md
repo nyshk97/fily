@@ -44,6 +44,9 @@ Filyの更新履歴。形式は [Keep a Changelog](https://keepachangelog.com/ja
 
 ## [Unreleased]
 
+### ✨ Added
+- 場所の一覧のDropboxの上にiCloud Driveを追加。中のファイルは、ホーム全体と「iCloud Drive/**」の検索にも出る
+
 ## [0.7.0] - 2026-12-17
 
 ### ✨ Added
