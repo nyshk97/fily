@@ -31,7 +31,7 @@ final class ThumbnailStore: ObservableObject {
         let k = key(entry)
         if let hit = images[k] { return hit }
         guard !pending.contains(k) else { return nil }
-        // Dropboxのオンライン専用のファイルは、サムネイルを作るとダウンロードが始まるので作らない
+        // DropboxとiCloud Driveのダウンロードしていないファイルは、サムネイルを作るとダウンロードが始まるので作らない
         guard !Self.isDataless(entry.path) else { return nil }
         pending.insert(k)
         let request = QLThumbnailGenerator.Request(

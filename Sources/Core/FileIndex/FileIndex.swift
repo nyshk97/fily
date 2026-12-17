@@ -381,21 +381,27 @@ enum IndexRules {
     /// ホームの直下で、この名前のものは中に入らない
     static let excludedAtTop: Set<String> = ["Library", "OrbStack", ".Trash"]
 
-    /// `~/Library`の中で、これだけは対象にする
-    static let includedUnderLibrary = "Library/Caches/capit"
+    /// `~/Library`の中で、これだけは対象にする（Capitのキャッシュと、iCloud Drive）
+    static let includedUnderLibrary = ["Library/Caches/capit", iCloudDrive]
+
+    /// iCloud Driveの実体（ホームから見たパス）
+    static let iCloudDrive = "Library/Mobile Documents/com~apple~CloudDocs"
 
     /// このパスのものを入れるか。途中のフォルダが除外の対象なら入れない
     static func isIncluded(_ path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: true)
         guard let top = parts.first else { return false }
-        if path == includedUnderLibrary || path.hasPrefix(includedUnderLibrary + "/") {
-            return !parts.dropFirst(3).contains(where: isHiddenOrExcluded)
+        var rest = parts[...]
+        if let root = includedUnderLibrary.first(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+            // `~/Library`の中で対象にする場所は、その下にだけルールを当てる
+            rest = parts.dropFirst(root.split(separator: "/").count)
+        } else if excludedAtTop.contains(String(top)) {
+            return false
         }
-        if excludedAtTop.contains(String(top)) { return false }
         // 最後の1つは、ファイルなら名前の除外を当てない（`build`という名前のファイルは入れる）が、隠しファイルは外す
-        for (i, part) in parts.enumerated() {
+        for (i, part) in rest.enumerated() {
             if part.hasPrefix(".") { return false }
-            if i < parts.count - 1, excludedFolderNames.contains(String(part)) { return false }
+            if i < rest.count - 1, excludedFolderNames.contains(String(part)) { return false }
         }
         return true
     }
@@ -404,9 +410,5 @@ enum IndexRules {
     static func shouldDescend(_ path: String) -> Bool {
         guard isIncluded(path) else { return false }
         return !excludedFolderNames.contains((path as NSString).lastPathComponent)
-    }
-
-    private static func isHiddenOrExcluded(_ part: Substring) -> Bool {
-        part.hasPrefix(".") || excludedFolderNames.contains(String(part))
     }
 }

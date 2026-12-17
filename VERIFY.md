@@ -25,7 +25,7 @@ defaults write io.github.nyshk97.fily.dev home "$FB/home"   # 元に戻すとき
 mise run run
 ```
 
-`$FB/home`がホーム、`$FB/outside`がホームの外（リンク先）になる。中身は、ホームの外へのリンク（`station`）、Dropboxのリンク、深い場所のリンク、リンク先がないリンク、隠しファイル、パッケージ、`node_modules`・`.git`・`build`、NFDの名前のファイル。
+`$FB/home`がホーム、`$FB/outside`がホームの外（リンク先）になる。中身は、ホームの外へのリンク（`station`）、Dropboxのリンク、iCloud Drive（`~/Library/Mobile Documents/com~apple~CloudDocs`）、深い場所のリンク、リンク先がないリンク、隠しファイル、パッケージ、`node_modules`・`.git`・`build`、NFDの名前のファイル。
 
 環境変数`FILY_HOME`でも差し替えられるが、`open`で起動したアプリには届かないので、`defaults`を使う。
 

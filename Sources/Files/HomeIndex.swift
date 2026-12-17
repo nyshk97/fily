@@ -37,13 +37,13 @@ final class HomeIndex {
     private func build() {
         let t0 = Date()
         roots = findRoots()
-        for root in roots { walk(real: root.real, prefix: root.prefix, includeSelf: !root.prefix.isEmpty && root.prefix != IndexRules.includedUnderLibrary) }
+        for root in roots { walk(real: root.real, prefix: root.prefix, includeSelf: !root.prefix.isEmpty && !IndexRules.includedUnderLibrary.contains(root.prefix)) }
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
         stateLock.lock(); building = false; buildMillis = ms; stateLock.unlock()
         Log.write("index.built count=\(index.count) ms=\(ms) roots=\(roots.map { $0.prefix.isEmpty ? "~" : $0.prefix })")
     }
 
-    /// ホームと、ホームの直下のシンボリックリンクの先と、Capitのキャッシュ。
+    /// ホームと、ホームの直下のシンボリックリンクの先と、`~/Library`の中で対象にするもの（Capitのキャッシュ・iCloud Drive）。
     /// リンク先がないものは飛ばし、実体のパスが同じフォルダは1回だけ歩く
     private func findRoots() -> [Root] {
         var out = [Root(real: home, prefix: "")]
@@ -63,10 +63,11 @@ final class HomeIndex {
             seen.insert(target)
             out.append(Root(real: target, prefix: name))
         }
-        let capit = (home as NSString).appendingPathComponent(IndexRules.includedUnderLibrary)
-        var isDir: ObjCBool = false
-        if fm.fileExists(atPath: capit, isDirectory: &isDir), isDir.boolValue {
-            out.append(Root(real: URL(fileURLWithPath: capit).resolvingSymlinksInPath().path, prefix: IndexRules.includedUnderLibrary))
+        for prefix in IndexRules.includedUnderLibrary {
+            let path = (home as NSString).appendingPathComponent(prefix)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { continue }
+            out.append(Root(real: URL(fileURLWithPath: path).resolvingSymlinksInPath().path, prefix: prefix))
         }
         return out
     }
@@ -125,7 +126,7 @@ final class HomeIndex {
     // MARK: - 更新
 
     private func watch() {
-        // ホームの中に実体があるもの（DropboxやCapitのキャッシュ）は、ホームの監視で受ける
+        // ホームの中に実体があるもの（Dropbox・iCloud Drive・Capitのキャッシュ）は、ホームの監視で受ける
         let paths = roots.map(\.real).filter { $0 == home || !$0.hasPrefix(home + "/") }
         watcher = DirectoryWatcher(paths: paths, latency: 1.0, fileEvents: true, queue: queue) { [weak self] events in
             self?.apply(events)
@@ -186,7 +187,7 @@ final class HomeIndex {
         for root in roots where !root.prefix.isEmpty { index.removeSubtree(root.prefix) }
         let top = (try? FileManager.default.contentsOfDirectory(atPath: home)) ?? []
         for name in top { index.removeSubtree(name) }
-        for root in roots { walk(real: root.real, prefix: root.prefix, includeSelf: !root.prefix.isEmpty && root.prefix != IndexRules.includedUnderLibrary) }
+        for root in roots { walk(real: root.real, prefix: root.prefix, includeSelf: !root.prefix.isEmpty && !IndexRules.includedUnderLibrary.contains(root.prefix)) }
     }
 
     private static func isPackage(_ path: String) -> Bool {

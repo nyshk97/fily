@@ -26,7 +26,7 @@ Finderの代わりに、よく使う操作だけを持つ。Finderは消さな�
 - 前面のアプリは切り替えない。パネルだけがキー入力を受ける（mycastは自分をアクティブにするが、Filyはしない）
 - 背景は透かさない（`windowBackgroundColor`）
 - 開くたびに、検索はやめた状態、場所は「最近」、いちばん新しいファイルを選んだ状態に戻す
-- 左に場所の一覧（最近・ダウンロード・デスクトップ・Capit・ホーム・Dropbox）、右に3つの列。フォルダを選ぶと次の列に中身、ファイルを選ぶと次の列にプレビュー
+- 左に場所の一覧（最近・ダウンロード・デスクトップ・Capit・ホーム・iCloud Drive・Dropbox）、右に3つの列。フォルダを選ぶと次の列に中身、ファイルを選ぶと次の列にプレビュー
 - 列の中身は、どの場所・どのフォルダも「最近」と同じ新しい順（追加した日時と変更した日時の新しいほう）で、フォルダとファイルを分けない。フォルダの列は件数を絞らない。行に経過時間を出すのは「最近」だけ → `DirectoryLister.list`・`RecentSort`
 - 「最近」は`~/Downloads`・`~/Desktop`・`~/Library/Caches/capit/`の直下。追加した日時と変更した日時の新しいほうで並べ、上から200件
 - Finderと同じく、上にツールバーを置く。左に今いる場所の名前、右に検索欄。下はパスだけで、キーの案内は出さない
@@ -39,7 +39,7 @@ Finderの代わりに、よく使う操作だけを持つ。Finderは消さな�
 - 検索欄では、⌘Aで全選択、⌘C・⌘X・⌘Vでコピー・カット・ペースト、⌘Z・⌘⇧Zで取り消しとやり直し、⌃Kでカーソルより右を消す。メニューを持たないアプリなので、⌘のキーは自分で検索欄に渡している（`handleEditKey`）。ペーストは改行を空白にして入れる。⌃Kは、検索していないときは選択を上へ動かす（⌃N・⌃Pと⌃J・⌃Kが↓↑と同じ）→ `PanelController.handleKey`
 - 語は、スペースで区切ったものをすべて含む部分一致で、大文字小文字とNFC・NFDの違いは無視する。ドットで始まる語（`.png`）は拡張子として、ファイルの名前の末尾にだけ当てる。`/`だけの語は、フォルダだけを残す
 - 検索中に、今いる場所より左（場所の一覧など）の行を押すと、別の場所へ移るので検索をやめる
-- インデックスに入れないものは`Sources/Core/FileIndex/FileIndex.swift`の`IndexRules`。`node_modules`・`.git`・`build`などの中、`~/Library`（Capitのキャッシュだけは入れる）、`~/OrbStack`、隠しファイル、ドットで始まるフォルダ、パッケージの中身
+- インデックスに入れないものは`Sources/Core/FileIndex/FileIndex.swift`の`IndexRules`。`node_modules`・`.git`・`build`などの中、`~/Library`（Capitのキャッシュと、iCloud Driveの`com~apple~CloudDocs`だけは入れる。iCloud Driveの外にあるアプリの場所（Obsidianなど）は入れない）、`~/OrbStack`、隠しファイル、ドットで始まるフォルダ、パッケージの中身
 - ホームの直下のシンボリックリンクは、リンク先をたどって対象にし、パスはリンクの側（`~/station/…`）で持つ。深い場所のリンクは、列では入れるが、検索の対象にはしない
 - 複数選択は、Finderのカラム表示と同じ。⌘クリックで足し引き、⇧クリックと⇧↑↓で起点からの範囲、⌘A（検索していないとき）で列を全部選ぶ。選べるのは1つの列の中と、ホーム全体・フォルダより下の検索結果の中。ただの↑↓とクリックで1件に戻る → `MultiSelection`（`Sources/Core/MultiSelection.swift`）・`ColumnBrowser.multi`・`PanelModel.resultMulti`
 - 2件以上を選んでいるときは、右に列もプレビューも出さず、パスの表示の右端に「3項目を選択」と出す。今いる場所は、その列のフォルダ。絞り込みや読み直しで見えなくなったものは選択から外す
@@ -81,7 +81,7 @@ Finderの代わりに、よく使う操作だけを持つ。Finderは消さな�
 - `QLPreviewPanel`の`close()`は、閉じるアニメーション（約0.2秒）が終わってから本当に閉じる。その途中で出し直すと、閉じ終わったときに出したばかりのQuick Lookも閉じる。`isVisible`がfalseになるのを待ってから出す（`quickLookPending`。2026-12-15）
 - 右クリックのメニューやQuick Lookを閉じた直後は、パネルが一時的にキー入力を失う。その間は「キー入力を失ったら閉じる」を止めて、取り直す（`keepOpenUntil`・`menuOpen`）
 - `FileManager.contentsOfDirectory(at:)`は、シンボリックリンクのURLを渡すと中身を返さない。リンク先を読んで、パスだけリンクの側に付け替える（`DirectoryLister.entries(in:)`）
-- FSEventsは実体のパスで知らせてくる。ホームから見たパスに直してから、除外のルールを当てる（`HomeIndex.apply`）。順番を逆にすると、`~/Library`の下に実体があるDropboxとCapitのキャッシュの変更が捨てられる
+- FSEventsは実体のパスで知らせてくる。ホームから見たパスに直してから、除外のルールを当てる（`HomeIndex.apply`）。順番を逆にすると、`~/Library`の下に実体があるDropbox・iCloud Drive・Capitのキャッシュの変更が捨てられる
 - 検索の時間はビルドの最適化で10倍以上変わる。テストとdev版も`-O`でコンパイルしている（`project.yml`）
 - dev版は、ホームを差し替えていないと実際のホームを読む。フルディスクアクセスを許可していないMacでは、検証用のホームに差し替えてから起動する（`VERIFY.md`）
 - `station`のMCPの`desktop`系のツールは、Filyのパネルからのドラッグを断る。`scripts/verify/drag.swift`を使う

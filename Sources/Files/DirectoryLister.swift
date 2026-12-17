@@ -47,7 +47,7 @@ enum Places {
     /// 「最近」の対象のフォルダ
     static var recentDirs: [String] { [dir("Downloads"), dir("Desktop"), dir("Library/Caches/capit")] }
 
-    /// 場所の一覧。フォルダがないもの（Capitを入れていないMacのキャッシュなど）は出さない
+    /// 場所の一覧。フォルダがないもの（Capitを入れていないMacのキャッシュ、iCloud Driveを使っていないMacなど）は出さない
     static func all() -> [FileEntry] {
         var out = [FileEntry(path: recentPath, name: "最近", kind: .place("clock"))]
         let candidates: [(String, String, String)] = [
@@ -55,6 +55,7 @@ enum Places {
             ("デスクトップ", "menubar.dock.rectangle", dir("Desktop")),
             ("Capit", "camera", dir("Library/Caches/capit")),
             (Env.homeName, "house", Env.home),
+            ("iCloud Drive", "icloud", dir(IndexRules.iCloudDrive)),
             ("Dropbox", "shippingbox", dir("Dropbox")),
         ]
         var isDir: ObjCBool = false

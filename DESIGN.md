@@ -40,7 +40,7 @@
 - フォルダとアプリは、システムのアイコンのまま。掴んでいる間の画像も、システムのアイコンにする
 - 2件以上を掴んでいる間は、アイコンを4ptずつずらして重ね（ずらすのは5枚まで）、AppKitの重ねた形（`.pile`）で運ぶ
 - 画像の中身は出さない
-- 場所のアイコンはSF Symbols。最近は`clock`、ダウンロードは`arrow.down.circle`、デスクトップは`menubar.dock.rectangle`、Capitは`camera`、ホームは`house`、Dropboxは`shippingbox`
+- 場所のアイコンはSF Symbols。最近は`clock`、ダウンロードは`arrow.down.circle`、デスクトップは`menubar.dock.rectangle`、Capitは`camera`、ホームは`house`、iCloud Driveは`icloud`、Dropboxは`shippingbox`
 - メニューバーのアイコンは、3つの列を並べた形のテンプレート画像
 - アプリのアイコンは、青い地に白い3つの列。`scripts/make_icon.swift`で作る。dev版は下に黄色のDEVの帯
 

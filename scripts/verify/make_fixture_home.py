@@ -52,6 +52,11 @@ write(home, "Library/CloudStorage/Dropbox/Brewfile.txt", age=7 * DAY)
 write(home, "Library/CloudStorage/Dropbox/docs/plan.md", age=8 * DAY)
 write(home, "Library/CloudStorage/Dropbox/dotfiles/.claude/CLAUDE.md", age=9 * DAY)
 os.symlink("Library/CloudStorage/Dropbox", os.path.join(home, "Dropbox"))
+# iCloud Drive（実体は~/Libraryの下。リンクはない）。iCloud Driveの外のアプリの場所は、インデックスから外れる
+write(home, "Library/Mobile Documents/com~apple~CloudDocs/receipt.pdf", age=4 * DAY)
+write(home, "Library/Mobile Documents/com~apple~CloudDocs/Documents/tax/2026-receipt.pdf", age=6 * DAY)
+write(home, "Library/Mobile Documents/com~apple~CloudDocs/.Trash/trashed-in-icloud.txt")
+write(home, "Library/Mobile Documents/iCloud~md~obsidian/Documents/note.md")
 # プロジェクト（生成物・パッケージ・深い場所のリンク）
 write(home, "proj/README.md", age=10 * DAY)
 write(home, "proj/src/index.ts", age=10 * DAY)

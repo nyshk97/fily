@@ -728,6 +728,8 @@ final class IndexRulesTests: XCTestCase {
         XCTAssertTrue(IndexRules.isIncluded("station/docs/mini.md"))
         XCTAssertTrue(IndexRules.isIncluded("Dropbox/Brewfile.txt"))
         XCTAssertTrue(IndexRules.isIncluded("Library/Caches/capit/2026-12-15_14-02-11.png"))
+        XCTAssertTrue(IndexRules.isIncluded("Library/Mobile Documents/com~apple~CloudDocs/Documents/memo.md"))
+        XCTAssertTrue(IndexRules.isIncluded("Library/Mobile Documents/com~apple~CloudDocs/build")) // 最後の1つは、名前の除外を当てない
         XCTAssertTrue(IndexRules.isIncluded("proj/build")) // 最後の1つは、名前の除外を当てない（フォルダなら中に入らないだけ）
         XCTAssertTrue(IndexRules.isIncluded("builder/a.txt")) // 名前が一部重なるだけ
     }
@@ -744,6 +746,9 @@ final class IndexRulesTests: XCTestCase {
         XCTAssertFalse(IndexRules.isIncluded("Downloads/.hidden-download"))
         XCTAssertFalse(IndexRules.isIncluded("Library/Caches/capit/.tmp/x.png"))
         XCTAssertFalse(IndexRules.isIncluded("Library/Caches/capit-dev/x.png"))
+        XCTAssertFalse(IndexRules.isIncluded("Library/Mobile Documents/iCloud~md~obsidian/Documents/note.md")) // iCloud Driveの外のアプリの場所
+        XCTAssertFalse(IndexRules.isIncluded("Library/Mobile Documents/com~apple~CloudDocs/.Trash/x.txt"))
+        XCTAssertFalse(IndexRules.isIncluded("Library/Mobile Documents/com~apple~CloudDocs/proj/node_modules/pkg/index.js"))
     }
 
     func testShouldDescend() {
@@ -752,6 +757,8 @@ final class IndexRulesTests: XCTestCase {
         XCTAssertFalse(IndexRules.shouldDescend("proj/node_modules"))
         XCTAssertFalse(IndexRules.shouldDescend("Library"))
         XCTAssertTrue(IndexRules.shouldDescend("Library/Caches/capit"))
+        XCTAssertTrue(IndexRules.shouldDescend("Library/Mobile Documents/com~apple~CloudDocs"))
+        XCTAssertFalse(IndexRules.shouldDescend("Library/Mobile Documents"))
     }
 }
 
