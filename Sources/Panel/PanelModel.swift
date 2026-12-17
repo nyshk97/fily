@@ -27,6 +27,8 @@ final class PanelModel: ObservableObject {
     /// 始めたフォルダより下で当たる件数。範囲の帯の「フォルダより下」のタブに出す。タブがないときと、まだ数えていないときはnil
     @Published private(set) var subtreeTotal: Int?
     @Published private(set) var resultSelection = 0
+    /// 検索結果で2件以上を選んでいるとき（⌘クリック・⇧クリック・⇧↑↓）。主の行は`resultSelection`
+    @Published private(set) var resultMulti: MultiSelection?
     /// 経過時間の表示の基準。開いたときに決める
     @Published private(set) var now = Date()
     /// フルディスクアクセスがないときに、パネルの下に出す知らせ。開いたときに確認する
@@ -79,9 +81,31 @@ final class PanelModel: ObservableObject {
 
     private func load(_ entry: FileEntry) -> [FileEntry] { Places.load(entry, showHidden: showHidden) }
 
-    /// 選んでいるもの
+    /// 選んでいるもの。複数を選んでいるときは、主の行（最後に押した・動かした行）
     var current: FileEntry? {
         showsResults ? (results.indices.contains(resultSelection) ? results[resultSelection] : nil) : browser.current
+    }
+
+    /// 渡す操作（掴む・開く・Finderで表示・Quick Look・パスをコピー）の対象。並びは一覧のまま。場所の行は入れない
+    var targets: [FileEntry] {
+        let all: [FileEntry]
+        if showsResults {
+            if let m = resultMulti {
+                all = results.filter { m.contains($0.path) }
+            } else {
+                all = current.map { [$0] } ?? []
+            }
+        } else {
+            all = browser.selectedEntries
+        }
+        return all.filter { !$0.isPlace }
+    }
+
+    /// 検索結果の行`row`を選んでいるか
+    func isResultSelected(_ row: Int) -> Bool {
+        if row == resultSelection { return true }
+        guard let m = resultMulti, results.indices.contains(row) else { return false }
+        return m.contains(results[row].path)
     }
 
     /// 列1が「最近」の一覧か（経過時間を出すかどうかに使う）
@@ -130,6 +154,7 @@ final class PanelModel: ObservableObject {
         browser.clearFilter(loader: load)
         searchColumn = nil
         results = []
+        resultMulti = nil
         homeTotal = nil
         subtreeTotal = nil
     }
@@ -140,10 +165,14 @@ final class PanelModel: ObservableObject {
         reload()
     }
 
-    func moveVertical(_ delta: Int) {
+    /// ↑↓。`extend`がtrue（⇧↑↓）なら、起点からそこまでを選ぶ
+    func moveVertical(_ delta: Int, extend: Bool = false) {
         if showsResults {
             guard !results.isEmpty else { return }
-            resultSelection = max(0, min(results.count - 1, resultSelection + delta))
+            let to = max(0, min(results.count - 1, resultSelection + delta))
+            if extend { selectResult(to, mode: .extend) } else { selectResult(to) }
+        } else if extend {
+            browser.extendVertical(delta, loader: load)
         } else {
             browser.moveVertical(delta, loader: load)
         }
@@ -151,8 +180,32 @@ final class PanelModel: ObservableObject {
 
     func moveRight() { browser.moveRight(loader: load) }
     func moveLeft() { browser.moveLeft() }
-    func select(column: Int, row: Int) { browser.select(column: column, row: row, loader: load) }
-    func selectResult(_ row: Int) { if results.indices.contains(row) { resultSelection = row } }
+
+    func select(column: Int, row: Int, mode: SelectMode = .plain) {
+        switch mode {
+        case .plain: browser.select(column: column, row: row, loader: load)
+        case .toggle: browser.toggle(column: column, row: row, loader: load)
+        case .extend: browser.extend(column: column, row: row, loader: load)
+        }
+    }
+
+    /// ⌘A。フォーカスのある列を全部選ぶ
+    func selectAll() { browser.selectAll(loader: load) }
+
+    func selectResult(_ row: Int, mode: SelectMode = .plain) {
+        guard results.indices.contains(row) else { return }
+        guard mode != .plain else {
+            resultMulti = nil
+            resultSelection = row
+            return
+        }
+        let order = results.map(\.path)
+        var s = resultMulti ?? MultiSelection(results.indices.contains(resultSelection) ? results[resultSelection].path : nil)
+        if mode == .toggle { s.toggle(order[row], order: order) } else { s.extend(to: order[row], order: order) }
+        resultMulti = s.count >= 2 ? s : nil
+        // 全部外したときは、Finderと違って何も選んでいない状態は作らず、押した行を主の行のままにする
+        resultSelection = s.cursor.flatMap { order.firstIndex(of: $0) } ?? row
+    }
 
     /// フォルダの中身を読み直す（ファイルが増減したとき）
     func reload() {
@@ -177,6 +230,7 @@ final class PanelModel: ObservableObject {
         guard isSearching else {
             browser.clearFilter(loader: load)
             results = []
+            resultMulti = nil
             homeTotal = nil
             subtreeTotal = nil
             resultSelection = 0
@@ -214,7 +268,11 @@ final class PanelModel: ObservableObject {
                 self.results = entries
                 self.homeTotal = all.total
                 self.subtreeTotal = below?.total
-                self.resultSelection = 0
+                // 複数を選んでいたら、新しい結果に残ったものだけを選んだままにする
+                var kept = self.resultMulti
+                kept?.prune(to: entries.map(\.path))
+                self.resultMulti = (kept?.count ?? 0) >= 2 ? kept : nil
+                self.resultSelection = self.resultMulti?.cursor.flatMap { p in entries.firstIndex { $0.path == p } } ?? 0
                 let local = self.total(in: self.localScope).map(String.init) ?? "-"
                 let sub = below.map { String($0.total) } ?? "-"
                 Log.write("search.done scope=\(current.label) tokens=\(FileIndex.tokens(q).count) home=\(all.total) subtree=\(sub) local=\(local) ms=\(String(format: "%.1f", ms))")

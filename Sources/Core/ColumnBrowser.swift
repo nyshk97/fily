@@ -27,10 +27,18 @@ struct ColumnBrowser {
         var tokens: [[UInt8]]
     }
 
+    /// 2件以上を選んでいるとき（⌘クリック・⇧クリック・⇧↑↓・⌘A）。選べるのは1つの列の中だけで、それはフォーカスのある列。
+    /// その列の`selection`は主の行（最後に押した・動かした行）。右には列もプレビューも出さない（Finderのカラム表示と同じ）
+    struct Multi: Equatable {
+        let column: Int
+        var selection: MultiSelection
+    }
+
     private(set) var columns: [Column] = []
     /// キー操作の対象の列
     private(set) var focus = 0
     private(set) var filter: Filter?
+    private(set) var multi: Multi?
     /// 中身がフォルダの中身ではなく一覧になっている場所（「最近」）のパス。この場所の一覧の中では、フォルダを選んでも今いる場所を移さない
     private let listPlace: String?
 
@@ -38,8 +46,24 @@ struct ColumnBrowser {
         self.listPlace = listPlace
     }
 
-    /// 選んでいるもの（フォーカスのある列の選択）
+    /// 選んでいるもの（フォーカスのある列の選択）。複数を選んでいるときは、主の行
     var current: FileEntry? { columns.indices.contains(focus) ? columns[focus].selected : nil }
+
+    /// 選んでいるもの全部。並びは列のまま。1件だけなら、それだけ
+    var selectedEntries: [FileEntry] {
+        if let m = multi, columns.indices.contains(m.column) {
+            return columns[m.column].entries.filter { m.selection.contains($0.path) }
+        }
+        return current.map { [$0] } ?? []
+    }
+
+    /// 列`column`の行`row`を選んでいるか（主の行と、複数を選んでいるときのほかの行）
+    func isSelected(column: Int, row: Int) -> Bool {
+        guard columns.indices.contains(column) else { return false }
+        if columns[column].selection == row { return true }
+        guard let m = multi, m.column == column, columns[column].entries.indices.contains(row) else { return false }
+        return m.selection.contains(columns[column].entries[row].path)
+    }
 
     /// 選んでいるものがフォルダか場所で、その中身を右の列に出していれば、それ。
     /// 「最近」の一覧の中では、フォルダを選んでいてもnil（開いてすぐの検索が、選ばれた先頭のフォルダではなく「最近」を絞り込むように）
@@ -67,6 +91,7 @@ struct ColumnBrowser {
     /// 開くたびに呼ぶ。場所の先頭（「最近」）を選び、その中身の先頭にフォーカスを置く
     mutating func reset(places: [FileEntry], loader: (FileEntry) -> [FileEntry]) {
         filter = nil
+        multi = nil
         columns = [Column(entries: places, selection: places.isEmpty ? nil : 0)]
         focus = 0
         sync(0, loader: loader)
@@ -78,21 +103,26 @@ struct ColumnBrowser {
     }
 
     /// 列`i`の選択が変わったあとに呼ぶ。右の列を捨てて、選んだものがフォルダなら中身の列を足す。
-    /// 絞り込んでいる列を捨てたら、絞り込みも捨てる
+    /// 絞り込んでいる列を捨てたら、絞り込みも捨てる。列`i`で複数を選んでいるときは、右に何も足さない
     private mutating func sync(_ i: Int, loader: (FileEntry) -> [FileEntry]) {
         if let f = filter, f.column > i { filter = nil }
+        if let m = multi, m.column > i { multi = nil }
         columns.removeSubrange((i + 1)...)
+        if multi?.column == i { return }
         if let e = columns[i].selected, e.isContainer {
             columns.append(Column(entries: loader(e), selection: nil))
         }
     }
 
+    /// ↑↓。複数を選んでいたら、主の行から動いて1件だけにする
     mutating func moveVertical(_ delta: Int, loader: (FileEntry) -> [FileEntry]) {
         guard columns.indices.contains(focus), !columns[focus].entries.isEmpty else { return }
+        let hadMulti = multi != nil
+        multi = nil
         let count = columns[focus].entries.count
         let from = columns[focus].selection ?? (delta > 0 ? -1 : count)
         let to = max(0, min(count - 1, from + delta))
-        guard to != columns[focus].selection else { return }
+        guard to != columns[focus].selection || hadMulti else { return }
         columns[focus].selection = to
         sync(focus, loader: loader)
     }
@@ -111,18 +141,77 @@ struct ColumnBrowser {
     @discardableResult
     mutating func moveLeft() -> Bool {
         guard focus > 0 else { return false }
+        multi = nil
         columns[focus].selection = nil
         columns.removeSubrange((focus + 1)...)
         focus -= 1
         return true
     }
 
-    /// クリックで選ぶ
+    /// クリックで選ぶ。ほかに選んでいたものは外す
     mutating func select(column: Int, row: Int, loader: (FileEntry) -> [FileEntry]) {
         guard columns.indices.contains(column), columns[column].entries.indices.contains(row) else { return }
+        multi = nil
         focus = column
         columns[column].selection = row
         sync(column, loader: loader)
+    }
+
+    // MARK: - 複数の選択
+
+    /// ⌘クリック。選んでいなければ足し、選んでいれば外す。場所の一覧（列0）では、ただ選ぶ
+    mutating func toggle(column: Int, row: Int, loader: (FileEntry) -> [FileEntry]) {
+        guard column > 0, columns.indices.contains(column), columns[column].entries.indices.contains(row) else {
+            select(column: column, row: row, loader: loader)
+            return
+        }
+        var s = selection(in: column)
+        s.toggle(columns[column].entries[row].path, order: columns[column].entries.map(\.path))
+        apply(s, column: column, loader: loader)
+    }
+
+    /// ⇧クリック。起点（最後に押した行）からその行までを選ぶ。場所の一覧（列0）では、ただ選ぶ
+    mutating func extend(column: Int, row: Int, loader: (FileEntry) -> [FileEntry]) {
+        guard column > 0, columns.indices.contains(column), columns[column].entries.indices.contains(row) else {
+            select(column: column, row: row, loader: loader)
+            return
+        }
+        var s = selection(in: column)
+        s.extend(to: columns[column].entries[row].path, order: columns[column].entries.map(\.path))
+        apply(s, column: column, loader: loader)
+    }
+
+    /// ⇧↑↓。主の行を動かして、起点からそこまでを選ぶ。場所の一覧（列0）では、ただ動く
+    mutating func extendVertical(_ delta: Int, loader: (FileEntry) -> [FileEntry]) {
+        guard focus > 0, columns.indices.contains(focus), !columns[focus].entries.isEmpty else {
+            moveVertical(delta, loader: loader)
+            return
+        }
+        let count = columns[focus].entries.count
+        let from = columns[focus].selection ?? (delta > 0 ? -1 : count)
+        let to = max(0, min(count - 1, from + delta))
+        extend(column: focus, row: to, loader: loader)
+    }
+
+    /// ⌘A。フォーカスのある列を全部選ぶ。場所の一覧（列0）では何もしない
+    mutating func selectAll(loader: (FileEntry) -> [FileEntry]) {
+        guard focus > 0, columns.indices.contains(focus), !columns[focus].entries.isEmpty else { return }
+        apply(.all(columns[focus].entries.map(\.path), cursor: columns[focus].selected?.path), column: focus, loader: loader)
+    }
+
+    /// 列`c`の今の選択
+    private func selection(in c: Int) -> MultiSelection {
+        if let m = multi, m.column == c { return m.selection }
+        return MultiSelection(columns[c].selected?.path)
+    }
+
+    /// 選び直した結果を列`c`に当てる。2件以上なら右の列を捨て、1件ならいつもと同じく右に中身かプレビューを出す
+    private mutating func apply(_ s: MultiSelection, column c: Int, loader: (FileEntry) -> [FileEntry]) {
+        focus = c
+        multi = s.count >= 2 ? Multi(column: c, selection: s) : nil
+        let entries = columns[c].entries
+        columns[c].selection = s.cursor.flatMap { p in entries.firstIndex { $0.path == p } }
+        sync(c, loader: loader)
     }
 
     // MARK: - その場の絞り込み
@@ -134,16 +223,29 @@ struct ColumnBrowser {
         guard !tokens.isEmpty else { clearFilter(loader: loader); return }
         if let f = filter, f.column != column { clearFilter(loader: loader) }
         guard columns.indices.contains(column) else { return }
+        // 絞り込む列より右で複数を選んでいたら、主の行だけにする（フォーカスは絞り込む列へ移るため）
+        if let m = multi, m.column != column {
+            multi = nil
+            if columns.indices.contains(m.column) { sync(m.column, loader: loader) }
+        }
         if filter == nil {
             filter = Filter(column: column, all: columns[column].entries, originalSelection: columns[column].selected?.path, tokens: tokens)
         }
         filter?.tokens = tokens
-        let kept = columns[column].selected?.path
+        let before = columns[column].selected?.path
+        var kept = before
         let entries = filter!.all.filter { NameFilter.matches($0, tokens: tokens) }
         columns[column].entries = entries
+        // 複数を選んでいたら、当たらなくなったものを外す。1件以下になったら、いつもの1件の選択に戻す
+        let hadMulti = multi != nil
+        if var m = multi {
+            m.selection.prune(to: entries.map(\.path))
+            multi = m.selection.count >= 2 ? m : nil
+            kept = m.selection.cursor
+        }
         columns[column].selection = kept.flatMap { p in entries.firstIndex { $0.path == p } } ?? (entries.isEmpty ? nil : 0)
         focus = column
-        if columns[column].selected?.path != kept || kept == nil { sync(column, loader: loader) }
+        if hadMulti || columns[column].selected?.path != before || before == nil { sync(column, loader: loader) }
     }
 
     /// 絞り込みをやめて、列を元の中身に戻す。選んでいたものは選んだまま。当たるものがなかったときは、絞り込む前の選択に戻す。
@@ -174,6 +276,21 @@ struct ColumnBrowser {
                 entries = entries.filter { NameFilter.matches($0, tokens: f.tokens) }
             }
             columns[i].entries = entries
+            // 複数を選んでいる列（いちばん右の列）。消えたものを外し、1件以下になったら、いつもの1件の選択に戻す
+            if var m = multi, m.column == i {
+                m.selection.prune(to: entries.map(\.path))
+                let index = m.selection.cursor.flatMap { p in entries.firstIndex { $0.path == p } }
+                if m.selection.count >= 2 {
+                    multi = m
+                    columns[i].selection = index
+                    return
+                }
+                multi = nil
+                columns[i].selection = index ?? (entries.isEmpty ? nil : min(columns[i].selection ?? 0, entries.count - 1))
+                if entries.isEmpty, focus == i, i > 0 { focus = i - 1 }
+                sync(i, loader: loader)
+                return
+            }
             if let old {
                 if let j = entries.firstIndex(where: { $0.path == old }) {
                     columns[i].selection = j
@@ -196,7 +313,7 @@ struct ColumnBrowser {
         if columns.count > first {
             for i in first..<columns.count { panes.append(.column(i)) }
         }
-        if let last = columns.last, let e = last.selected, !e.isContainer { panes.append(.preview(e)) }
+        if multi == nil, let last = columns.last, let e = last.selected, !e.isContainer { panes.append(.preview(e)) }
         panes = Array(panes.suffix(count))
         while panes.count < count { panes.append(.empty) }
         return panes

@@ -29,8 +29,8 @@ enum PanelLayout {
 
 /// 行の操作をコントローラへ渡す
 struct PanelActions {
-    let select: (_ column: Int, _ row: Int) -> Void
-    let selectResult: (_ row: Int) -> Void
+    let select: (_ column: Int, _ row: Int, _ mode: SelectMode) -> Void
+    let selectResult: (_ row: Int, _ mode: SelectMode) -> Void
     /// 右クリックのメニューを出す。行はもう選んである
     let contextMenu: (FileEntry, NSEvent, NSView) -> Void
     /// 虫眼鏡（⌘Fと同じ）。検索欄を出していなければ出し、出していれば範囲を切り替える
@@ -193,7 +193,7 @@ struct PanelView: View {
             if let places = model.browser.columns.first {
                 ForEach(Array(places.entries.enumerated()), id: \.element.id) { row, entry in
                     EntryRow(entry: entry, state: rowState(column: 0, row: row), trailing: nil, showsChevron: false)
-                        .overlay(RowMouseArea(onDown: { actions.select(0, row) }, onDoubleClick: {}, onDrag: { _ in }, onRightDown: { _, _ in }))
+                        .overlay(RowMouseArea(inMulti: false, onDown: { _ in actions.select(0, row, .plain) }, onDoubleClick: {}, onDrag: { _ in }, onRightDown: { _, _ in }))
                 }
             }
             Spacer(minLength: 0)
@@ -235,6 +235,8 @@ struct PanelView: View {
         // その場で絞り込んでいる列は、当たった部分に色を付ける
         let filtered = model.browser.filter?.column == index
         let tokens = filtered ? highlightTokens : []
+        // 複数を選んでいる列なら、その選択
+        let multi = model.browser.multi.flatMap { $0.column == index ? $0.selection : nil }
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -252,11 +254,13 @@ struct PanelView: View {
                         EntryRow(entry: entry, state: rowState(column: index, row: row),
                                  trailing: recents ? RelativeTime.short(since: RecentSort.date(added: entry.added, modified: entry.modified), now: model.now) : nil,
                                  showsChevron: entry.isContainer, tokens: tokens)
-                            .overlay(RowMouseArea(onDown: { actions.select(index, row) },
+                            .overlay(RowMouseArea(inMulti: multi?.contains(entry.path) ?? false,
+                                                  onDown: { actions.select(index, row, $0) },
                                                   onDoubleClick: { actions.open(entry) },
                                                   onDrag: { actions.drag(entry, $0) },
                                                   onRightDown: { event, view in
-                                                      actions.select(index, row)
+                                                      // 複数を選んでいる中の行なら、選んだまま全部をメニューの対象にする
+                                                      if !(multi?.contains(entry.path) ?? false) { actions.select(index, row, .plain) }
                                                       actions.contextMenu(entry, event, view)
                                                   }))
                             .id(entry.id)
@@ -285,12 +289,14 @@ struct PanelView: View {
                         Text(emptyMessage).font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 20)
                     }
                     ForEach(Array(model.results.enumerated()), id: \.element.id) { row, entry in
-                        ResultRow(entry: entry, tokens: tokens, selected: row == model.resultSelection)
-                            .overlay(RowMouseArea(onDown: { actions.selectResult(row) },
+                        let inMulti = model.resultMulti?.contains(entry.path) ?? false
+                        ResultRow(entry: entry, tokens: tokens, selected: model.isResultSelected(row))
+                            .overlay(RowMouseArea(inMulti: inMulti,
+                                                  onDown: { actions.selectResult(row, $0) },
                                                   onDoubleClick: { actions.open(entry) },
                                                   onDrag: { actions.drag(entry, $0) },
                                                   onRightDown: { event, view in
-                                                      actions.selectResult(row)
+                                                      if !inMulti { actions.selectResult(row, .plain) }
                                                       actions.contextMenu(entry, event, view)
                                                   }))
                             .id(entry.id)
@@ -305,7 +311,8 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         Divider()
         Group {
-            if let e = model.current {
+            // 2件以上を選んでいるときは、列と同じくプレビューを出さない
+            if let e = model.current, model.resultMulti == nil {
                 PreviewPane(entry: e, store: model.thumbnails, now: model.now)
             } else {
                 Color.clear
@@ -325,13 +332,14 @@ struct PanelView: View {
     }
 
     private func rowState(column: Int, row: Int) -> EntryRow.State {
-        guard model.browser.columns[column].selection == row else { return .plain }
+        guard model.browser.isSelected(column: column, row: row) else { return .plain }
         // 検索中は、キー操作の対象が検索結果なので、場所の行は青くしない
         return model.browser.focus == column && !model.showsResults ? .focused : .selected
     }
 
     // MARK: - パスと知らせ
 
+    /// 選んでいるもののパス。2件以上を選んでいるときは、主の行のパスと、右端に件数を出す
     private var pathBar: some View {
         HStack(spacing: 4) {
             if let e = model.current {
@@ -346,6 +354,10 @@ struct PanelView: View {
                 }
             }
             Spacer(minLength: 0)
+            let count = model.targets.count
+            if count >= 2 {
+                Text("\(count)項目を選択").monospacedDigit().layoutPriority(1)
+            }
         }
         .lineLimit(1)
         .font(.system(size: 11))
@@ -528,7 +540,9 @@ struct WindowDragArea: NSViewRepresentable {
 /// 行のクリック・ダブルクリック・ドラッグの開始を受けるAppKitのビュー。
 /// SwiftUIの`onDrag`は、落ちたかどうかを受け取れないので使わない
 struct RowMouseArea: NSViewRepresentable {
-    let onDown: () -> Void
+    /// この行が、2件以上選んでいる中の1つか
+    let inMulti: Bool
+    let onDown: (SelectMode) -> Void
     let onDoubleClick: () -> Void
     let onDrag: (NSEvent) -> Void
     let onRightDown: (NSEvent, NSView) -> Void
@@ -542,6 +556,7 @@ struct RowMouseArea: NSViewRepresentable {
     func updateNSView(_ nsView: MouseView, context: Context) { update(nsView) }
 
     private func update(_ v: MouseView) {
+        v.inMulti = inMulti
         v.onDown = onDown
         v.onDoubleClick = onDoubleClick
         v.onDrag = onDrag
@@ -549,11 +564,14 @@ struct RowMouseArea: NSViewRepresentable {
     }
 
     final class MouseView: NSView {
-        var onDown: (() -> Void)?
+        var inMulti = false
+        var onDown: ((SelectMode) -> Void)?
         var onDoubleClick: (() -> Void)?
         var onDrag: ((NSEvent) -> Void)?
         var onRightDown: ((NSEvent, NSView) -> Void)?
         private var downPoint: NSPoint?
+        /// 複数を選んでいる中の行を押したときはtrue。掴まずに離したら、この行だけを選ぶ
+        private var selectOnUp = false
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -562,8 +580,10 @@ struct RowMouseArea: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
+            selectOnUp = false
+            let flags = event.modifierFlags
             // controlを押しながらのクリックは、右クリックと同じ
-            if event.modifierFlags.contains(.control) {
+            if flags.contains(.control) {
                 downPoint = nil
                 onRightDown?(event, self)
                 return
@@ -573,8 +593,19 @@ struct RowMouseArea: NSViewRepresentable {
                 onDoubleClick?()
                 return
             }
+            // ⌘と⇧のクリックは、選ぶだけ（掴まない）
+            if flags.contains(.command) || flags.contains(.shift) {
+                downPoint = nil
+                onDown?(flags.contains(.command) ? .toggle : .extend)
+                return
+            }
             downPoint = event.locationInWindow
-            onDown?()
+            // 複数を選んでいる中の行は、押しただけでは選び直さない。そのまま掴めば、選んでいるもの全部を渡せる（Finderと同じ）
+            if inMulti {
+                selectOnUp = true
+                return
+            }
+            onDown?(.plain)
         }
 
         override func mouseDragged(with event: NSEvent) {
@@ -582,11 +613,16 @@ struct RowMouseArea: NSViewRepresentable {
             let p = event.locationInWindow
             guard hypot(p.x - start.x, p.y - start.y) > 3 else { return }
             downPoint = nil
+            selectOnUp = false
             onDrag?(event)
         }
 
         override func mouseUp(with event: NSEvent) {
             downPoint = nil
+            if selectOnUp {
+                selectOnUp = false
+                onDown?(.plain)
+            }
         }
     }
 }

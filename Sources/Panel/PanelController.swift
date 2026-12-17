@@ -90,9 +90,9 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         panel.isReleasedWhenClosed = false
 
         let actions = PanelActions(
-            select: { [weak self] column, row in self?.select(column: column, row: row) },
-            selectResult: { [weak self] row in
-                self?.model.selectResult(row)
+            select: { [weak self] column, row, mode in self?.select(column: column, row: row, mode: mode) },
+            selectResult: { [weak self] row, mode in
+                self?.model.selectResult(row, mode: mode)
                 self?.refreshQuickLook()
             },
             contextMenu: { [weak self] entry, event, view in self?.showContextMenu(for: entry, event: event, in: view) },
@@ -201,10 +201,11 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         }
     }
 
-    /// 行を押して選ぶ。検索中に今いる場所より左（場所の一覧など）を押したら、別の場所へ移るので検索をやめる
-    private func select(column: Int, row: Int) {
+    /// 行を押して選ぶ。⌘を押しながらで足し引き、⇧を押しながらで範囲。
+    /// 検索中に今いる場所より左（場所の一覧など）を押したら、別の場所へ移るので検索をやめる
+    private func select(column: Int, row: Int, mode: SelectMode = .plain) {
         if model.endsSearchOnSelect(column: column) { endSearch() }
-        model.select(column: column, row: row)
+        model.select(column: column, row: row, mode: mode)
         refreshQuickLook()
     }
 
@@ -319,8 +320,17 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         case kVK_ANSI_R where flags == .command:
             perform(.reveal)
             return true
+        case kVK_ANSI_A where flags == .command && !searching:
+            // 検索欄を出していないときは、フォーカスのある列を全部選ぶ（検索中の⌘Aは、検索欄の全選択）
+            model.selectAll()
+            refreshQuickLook()
+            return true
         case kVK_DownArrow, kVK_UpArrow:
-            moveSelection(Int(event.keyCode) == kVK_DownArrow ? 1 : -1)
+            // ⇧を押しながらなら、選ぶ範囲を伸ばす
+            moveSelection(Int(event.keyCode) == kVK_DownArrow ? 1 : -1, extend: flags == .shift)
+            return true
+        case kVK_LeftArrow where flags.isEmpty && stepQuickLook(-1),
+             kVK_RightArrow where flags.isEmpty && stepQuickLook(1):
             return true
         case kVK_ANSI_N where flags == .control, kVK_ANSI_J where flags == .control:
             moveSelection(1)
@@ -375,8 +385,8 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         return true
     }
 
-    private func moveSelection(_ delta: Int) {
-        model.moveVertical(delta)
+    private func moveSelection(_ delta: Int, extend: Bool = false) {
+        model.moveVertical(delta, extend: extend)
         if model.searchActive { resultsFocused = true }
         refreshQuickLook()
     }
@@ -387,25 +397,28 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         case open, copyPath, reveal, quickLook
     }
 
-    /// 選んでいるものに対して行う。場所の行（「最近」など）は対象にしない
+    /// 選んでいるもの（2件以上なら全部）に対して行う。場所の行（「最近」など）は対象にしない
     func perform(_ action: Action) {
-        guard isOpen, let entry = model.current, !entry.isPlace else { return }
-        lastAction = "\(action.rawValue) \(entry.path)"
-        Log.write("action.\(action.rawValue) name=\(entry.name)")
-        let url = URL(fileURLWithPath: entry.path)
+        let entries = model.targets
+        guard isOpen, let first = entries.first else { return }
+        let paths = entries.map(\.path)
+        lastAction = "\(action.rawValue) \(paths.joined(separator: " | "))"
+        Log.write("action.\(action.rawValue) count=\(entries.count) name=\(first.name)")
+        let urls = paths.map { URL(fileURLWithPath: $0) }
         switch action {
         case .open:
             close(.opened)
-            NSWorkspace.shared.open(url)
+            for url in urls { NSWorkspace.shared.open(url) }
         case .copyPath:
             close(.copied)
             let pb = NSPasteboard.general
             pb.clearContents()
-            pb.setString(entry.path, forType: .string)
-            Toast.show("パスをコピーしました: \(entry.path)")
+            // 2件以上なら、1行に1つ
+            pb.setString(paths.joined(separator: "\n"), forType: .string)
+            Toast.show(paths.count == 1 ? "パスをコピーしました: \(first.path)" : "\(paths.count)件のパスをコピーしました")
         case .reveal:
             close(.opened)
-            NSWorkspace.shared.activateFileViewerSelecting([url])
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
         case .quickLook:
             toggleQuickLook()
         }
@@ -427,7 +440,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         copy.target = self
         copy.representedObject = Action.copyPath.rawValue
         menu.addItem(copy)
-        Log.write("menu.shown name=\(entry.name)")
+        Log.write("menu.shown name=\(entry.name) count=\(model.targets.count)")
         menuOpen = true
         NSMenu.popUpContextMenu(menu, with: event, for: view)
         menuOpen = false
@@ -460,7 +473,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         let paneWidth = (area - CGFloat(PanelLayout.paneCount - 1)) / CGFloat(PanelLayout.paneCount)
         var x: CGFloat
         if model.showsResults {
-            guard model.current != nil else { return .zero }
+            guard model.current != nil, model.resultMulti == nil else { return .zero }
             x = f.maxX - paneWidth
         } else {
             let panes = model.browser.panes(count: PanelLayout.paneCount, skipPlaces: true)
@@ -561,29 +574,50 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         }
     }
 
+    /// Quick Lookに出すのは、選んでいるもの全部。2件以上なら、Quick Lookの中で←→で前後へ移る
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
-        let n = model.current.map { $0.isPlace ? 0 : 1 } ?? 0
-        Log.write("quicklook.items n=\(n) name=\(model.current?.name ?? "-")")
-        return n
+        let targets = model.targets
+        Log.write("quicklook.items n=\(targets.count) name=\(targets.first?.name ?? "-")")
+        return targets.count
     }
 
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
-        URL(fileURLWithPath: model.current?.path ?? "") as NSURL
+        let targets = model.targets
+        return URL(fileURLWithPath: targets.indices.contains(index) ? targets[index].path : "") as NSURL
+    }
+
+    /// 2件以上をQuick Lookに出しているときの←→。選択は変えずに、Quick Lookの中で前後の項目へ移る。移ったらtrue
+    private func stepQuickLook(_ delta: Int) -> Bool {
+        let n = model.targets.count
+        guard quickLooking, n >= 2, let ql = QLPreviewPanel.shared() else { return false }
+        ql.currentPreviewItemIndex = max(0, min(n - 1, ql.currentPreviewItemIndex + delta))
+        Log.write("quicklook.step index=\(ql.currentPreviewItemIndex)")
+        return true
     }
 
     // MARK: - 掴んで落とす
 
+    /// 掴む。選んでいるものの1つを掴んだら、選んでいるもの全部を渡す
     private func startDrag(_ item: FileEntry, event: NSEvent) {
         guard isOpen, !dragging, !item.isPlace, let content = panel.contentView else { return }
-        let dragItem = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: item.path) as NSURL)
-        let icon = (IconStore.icon(for: item).copy() as? NSImage) ?? NSImage()
-        icon.size = NSSize(width: 48, height: 48)
+        let targets = model.targets
+        let entries = targets.contains { $0.path == item.path } ? targets : [item]
         let p = content.convert(event.locationInWindow, from: nil)
-        dragItem.setDraggingFrame(NSRect(x: p.x - 24, y: p.y - 24, width: 48, height: 48), contents: icon)
+        let items: [NSDraggingItem] = entries.enumerated().map { i, e in
+            let d = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: e.path) as NSURL)
+            let icon = (IconStore.icon(for: e).copy() as? NSImage) ?? NSImage()
+            icon.size = NSSize(width: 48, height: 48)
+            // 2件以上は、少しずつずらして重ねる（ずらすのは5枚まで）
+            let o = CGFloat(min(i, 4)) * 4
+            d.setDraggingFrame(NSRect(x: p.x - 24 + o, y: p.y - 24 - o, width: 48, height: 48), contents: icon)
+            return d
+        }
         dragging = true
-        lastDrag = ["state": "dragging", "name": item.name]
-        Log.write("drag.started name=\(item.name)")
-        content.beginDraggingSession(with: [dragItem], event: event, source: self)
+        lastDrag = ["state": "dragging", "name": item.name, "count": entries.count]
+        Log.write("drag.started name=\(item.name) count=\(entries.count)")
+        let session = content.beginDraggingSession(with: items, event: event, source: self)
+        // 2件以上は、重ねた形に件数を添えて運ぶ
+        if items.count > 1 { session.draggingFormation = .pile }
         // 掴んでいる間は、パネルを画面から外す。下にあったウィンドウへ落とせるようにするため。
         // `alphaValue = 0`と`ignoresMouseEvents = true`で隠す方法は、ドラッグの終わりの知らせが来なくなるので使わない
         // （2026-12-15に確認。経緯はdocs/plansの初期実装のplanのログ）
@@ -604,7 +638,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         dragging = false
         lastDrag = ["state": "ended", "operation": Int(operation.rawValue), "x": Int(screenPoint.x), "y": Int(screenPoint.y),
-                    "name": lastDrag["name"] ?? ""]
+                    "name": lastDrag["name"] ?? "", "count": lastDrag["count"] ?? 0]
         Log.write("drag.ended operation=\(operation.rawValue) at=\(Int(screenPoint.x)),\(Int(screenPoint.y)) front=\(Self.frontID())")
         if operation != [] {
             close(.dropped)
@@ -618,7 +652,8 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
 
     #if DEBUG
     /// `--open [x,y]`（ホットキーと同じ処理。座標はAppKitの画面座標）/ `--show [x,y]`（キー入力を取らずに表示だけ）/
-    /// `--hide` / `--key down|up|left|right|escape|space|hidden` / `--search` / `--action open|copyPath|reveal|quickLook` / `--select <列>,<行>` / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
+    /// `--hide` / `--key down|up|left|right|escape|space|hidden|shift-down|shift-up|all` / `--search` / `--action open|copyPath|reveal|quickLook` / `--select <列>,<行>` /
+    /// `--click <列>,<行> [cmd|shift]`（列-1は検索結果） / `--query <文字列>` / `--reload` / `--dump-index <txt>` / `--appearance light|dark|system` /
     /// `--dump <json>` / `--snapshot <png>`
     func runHookCommands(_ args: [String]) {
         var queue = args
@@ -657,6 +692,9 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 case "hidden":
                     model.toggleHidden()
                     refreshQuickLook()
+                case "shift-down": moveSelection(1, extend: true)
+                case "shift-up": moveSelection(-1, extend: true)
+                case "all": if !model.searchActive { model.selectAll(); refreshQuickLook() }
                 default: Log.write("hook.unknown_key \(k)")
                 }
                 next()
@@ -664,6 +702,23 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 if let p = queue.first.flatMap({ Self.parsePoint($0) }) {
                     queue.removeFirst()
                     select(column: Int(p.x), row: Int(p.y))
+                }
+                next()
+            case "--click":
+                // 行を押すのと同じ選び方。cmdは⌘クリック、shiftは⇧クリック。列が-1なら検索結果の行
+                if let p = queue.first.flatMap({ Self.parsePoint($0) }) {
+                    queue.removeFirst()
+                    var mode = SelectMode.plain
+                    if let m = queue.first, m == "cmd" || m == "shift" {
+                        queue.removeFirst()
+                        mode = m == "cmd" ? .toggle : .extend
+                    }
+                    if Int(p.x) < 0 {
+                        model.selectResult(Int(p.y), mode: mode)
+                        refreshQuickLook()
+                    } else {
+                        select(column: Int(p.x), row: Int(p.y), mode: mode)
+                    }
                 }
                 next()
             case "--reload":
@@ -739,9 +794,16 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
                 paneInfo.append(["kind": "empty"])
             }
         }
-        let columns: [[String: Any]] = browser.columns.map { c in
-            ["names": c.entries.map(\.name), "selection": c.selection ?? -1]
+        let columns: [[String: Any]] = browser.columns.enumerated().map { i, c in
+            ["names": c.entries.map(\.name), "selection": c.selection ?? -1,
+             "selected": c.entries.indices.filter { browser.isSelected(column: i, row: $0) }]
         }
+        // 検索結果の行の中心（結果を出しているときだけ。スクロールしていない前提）
+        let resultsWidth = PanelLayout.size.width - PanelLayout.sidebarWidth - 1 - paneWidth.rounded() - 1
+        let resultRowCenters: [[Int]] = model.showsResults ? model.results.indices.prefix(7).map { r in
+            let yFromTop = PanelLayout.contentTop(searchActive: model.searchActive) + PanelLayout.panePadding + CGFloat(r) * ResultRow.height + ResultRow.height / 2
+            return [Int(f.minX + PanelLayout.sidebarWidth + 1 + resultsWidth / 2), Int(primaryHeight - (f.maxY - yFromTop))]
+        } : []
         let state: [String: Any] = [
             "open": isOpen,
             "visible": panel.isVisible,
@@ -766,6 +828,10 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "homeTotal": model.homeTotal ?? -1,
             "filterColumn": model.browser.filter?.column ?? -1,
             "resultSelection": model.resultSelection,
+            "resultMulti": model.resultMulti != nil,
+            "resultRowCenters": resultRowCenters,
+            "multiColumn": browser.multi?.column ?? -1,
+            "targets": model.targets.map { HomePath.abbreviated($0.path, home: Env.home) },
             "indexCount": model.index.index.count,
             "indexBuilding": model.index.isBuilding,
             "indexBuildMs": model.index.lastBuildMillis,

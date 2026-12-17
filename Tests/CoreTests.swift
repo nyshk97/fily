@@ -295,6 +295,187 @@ final class ColumnBrowserTests: XCTestCase {
         XCTAssertNil(b.filter)
         XCTAssertEqual(b.columns[1].entries.map(\.name), ["a.png", "b.pdf"])
     }
+
+    // MARK: - 複数の選択
+
+    /// ⌘クリックで足し引きする。2件以上のときは右に何も出さず、1件に戻るとまたプレビューを出す
+    func testToggleAddsAndRemoves() {
+        var b = make() // a.pngを選んでいる
+        b.toggle(column: 1, row: 1, loader: load)
+        XCTAssertEqual(b.multi?.column, 1)
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["a.png", "b.pdf"])
+        XCTAssertEqual(b.current?.name, "b.pdf") // 主の行は最後に押した行
+        XCTAssertTrue(b.isSelected(column: 1, row: 0))
+        XCTAssertTrue(b.isSelected(column: 1, row: 1))
+        XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .empty, .empty])
+        b.toggle(column: 1, row: 1, loader: load) // b.pdfを外す
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.current?.name, "a.png")
+        XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .preview(file("/h/Downloads/a.png")), .empty])
+        b.toggle(column: 1, row: 0, loader: load) // 最後の1件も外せる
+        XCTAssertNil(b.current)
+        XCTAssertEqual(b.selectedEntries, [])
+    }
+
+    /// ⇧クリックは起点からの範囲。範囲を縮めても、⌘クリックで足したものは残す
+    func testExtendKeepsCommandAdded() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load) // ホーム
+        b.select(column: 1, row: 0, loader: load) // station（右に中身）
+        XCTAssertEqual(b.columns.count, 3)
+        b.toggle(column: 1, row: 2, loader: load) // empty を足す（起点）
+        b.extend(column: 1, row: 1, loader: load) // empty から memo.md まで
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["station", "memo.md", "empty"])
+        b.extend(column: 1, row: 2, loader: load) // 範囲を empty だけに縮める
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["station", "empty"])
+        // フォルダを含んでいても、右に中身は出さない。今いる場所は、その列のフォルダ
+        XCTAssertEqual(b.columns.count, 2)
+        XCTAssertEqual(b.location?.name, "ホーム")
+        XCTAssertEqual(b.locationColumn, 1)
+        XCTAssertFalse(b.moveRight(loader: load))
+    }
+
+    /// ⇧↑↓で範囲を伸ばし縮めし、ただの↑↓で主の行から動いて1件に戻る
+    func testExtendVerticalAndPlainMove() {
+        var b = make()
+        b.extendVertical(1, loader: load)
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["a.png", "b.pdf"])
+        b.extendVertical(-1, loader: load) // 起点まで戻ると1件
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .preview(file("/h/Downloads/a.png")), .empty])
+        b.extendVertical(1, loader: load)
+        b.moveVertical(1, loader: load) // 端で動けなくても、主の行の1件に戻してプレビューを出す
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.current?.name, "b.pdf")
+        XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .preview(file("/h/Desktop/b.pdf")), .empty])
+        b.extendVertical(-1, loader: load)
+        b.moveVertical(-1, loader: load)
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.current?.name, "a.png")
+    }
+
+    /// ⌘Aはフォーカスのある列を全部。場所の一覧では何もしない。ただのクリックで1件に戻る
+    func testSelectAllAndPlainClick() {
+        var b = make()
+        b.selectAll(loader: load)
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["a.png", "b.pdf"])
+        XCTAssertEqual(b.current?.name, "a.png")
+        b.select(column: 1, row: 1, loader: load)
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["b.pdf"])
+        b.moveLeft()
+        b.selectAll(loader: load)
+        XCTAssertNil(b.multi)
+        // 場所の一覧の⌘クリックは、ただ選ぶ
+        b.toggle(column: 0, row: 1, loader: load)
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.current?.name, "ホーム")
+    }
+
+    /// 左の列で⌘クリックすると、その列に移って、右の列を捨てる
+    func testToggleInLeftColumn() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.select(column: 1, row: 0, loader: load) // station
+        XCTAssertTrue(b.moveRight(loader: load)) // CHANGELOG.md
+        b.toggle(column: 1, row: 1, loader: load) // memo.md を足す
+        XCTAssertEqual(b.focus, 1)
+        XCTAssertEqual(b.columns.count, 2)
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["station", "memo.md"])
+        // 左の場所を押すと、複数の選択も捨てる
+        b.select(column: 0, row: 0, loader: load)
+        XCTAssertNil(b.multi)
+    }
+
+    /// その場で絞り込むと、当たらなくなったものを外す。1件になったら、いつもの1件の選択に戻す
+    func testFilterPrunesMulti() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.select(column: 1, row: 1, loader: load) // memo.md
+        b.toggle(column: 1, row: 2, loader: load) // empty
+        b.applyFilter("m", column: 1, loader: load) // station は消える
+        XCTAssertEqual(b.columns[1].entries.map(\.name), ["memo.md", "empty"])
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["memo.md", "empty"])
+        XCTAssertEqual(b.columns.count, 2)
+        b.applyFilter("mo", column: 1, loader: load) // memo.md だけ
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.current?.name, "memo.md")
+        XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .preview(file("/h/memo.md")), .empty])
+        b.clearFilter(loader: load)
+        XCTAssertEqual(b.current?.name, "memo.md")
+    }
+
+    /// やめたときは、絞り込んだ中で選んだものを選んだまま元の中身に戻す
+    func testClearFilterKeepsMulti() {
+        var b = make()
+        b.select(column: 0, row: 1, loader: load)
+        b.applyFilter("m", column: 1, loader: load) // memo.md, empty（先頭を選ぶ）
+        b.toggle(column: 1, row: 1, loader: load)
+        b.clearFilter(loader: load)
+        XCTAssertEqual(b.columns[1].entries.count, 3)
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["memo.md", "empty"])
+        XCTAssertTrue(b.isSelected(column: 1, row: 1))
+        XCTAssertFalse(b.isSelected(column: 1, row: 0))
+    }
+
+    /// 読み直したら、消えたものを外す。増えただけなら選んだまま
+    func testReloadPrunesMulti() {
+        var b = make()
+        b.selectAll(loader: load)
+        let newer = file("/h/Downloads/new.png")
+        b.reload(loader: { e in e.path == "place:最近" ? [newer] + self.load(e) : self.load(e) })
+        XCTAssertEqual(b.selectedEntries.map(\.name), ["a.png", "b.pdf"])
+        XCTAssertEqual(b.columns[1].selection, 1) // 主の行（a.png）の新しい位置
+        b.reload(loader: { e in e.path == "place:最近" ? [newer, self.file("/h/Desktop/b.pdf")] : self.load(e) })
+        XCTAssertNil(b.multi)
+        XCTAssertEqual(b.current?.name, "b.pdf")
+        XCTAssertEqual(b.panes(count: 3, skipPlaces: true), [.column(1), .preview(file("/h/Desktop/b.pdf")), .empty])
+    }
+}
+
+final class MultiSelectionTests: XCTestCase {
+    private let order = ["/a", "/b", "/c", "/d"]
+
+    func testToggleMovesCursorToRemaining() {
+        var s = MultiSelection("/b")
+        s.toggle("/d", order: order)
+        XCTAssertEqual(s.paths, ["/b", "/d"])
+        XCTAssertEqual(s.cursor, "/d")
+        s.toggle("/d", order: order) // 主の行を外すと、残ったものの先頭
+        XCTAssertEqual(s.paths, ["/b"])
+        XCTAssertEqual(s.cursor, "/b")
+    }
+
+    func testExtendBothDirections() {
+        var s = MultiSelection("/b")
+        s.extend(to: "/d", order: order)
+        XCTAssertEqual(s.paths, ["/b", "/c", "/d"])
+        s.extend(to: "/a", order: order) // 起点の上へ
+        XCTAssertEqual(s.paths, ["/a", "/b"])
+        XCTAssertEqual(s.cursor, "/a")
+        XCTAssertEqual(s.anchor, "/b")
+    }
+
+    /// 起点が一覧にないときは、押したものだけ
+    func testExtendWithoutAnchor() {
+        var s = MultiSelection("/x")
+        s.extend(to: "/c", order: order)
+        XCTAssertEqual(s.paths, ["/c"])
+        var none = MultiSelection(nil)
+        none.extend(to: "/a", order: order)
+        XCTAssertEqual(none.paths, ["/a"])
+    }
+
+    func testPrune() {
+        var s = MultiSelection.all(order, cursor: "/c")
+        XCTAssertEqual(s.count, 4)
+        s.prune(to: ["/a", "/d"])
+        XCTAssertEqual(s.paths, ["/a", "/d"])
+        XCTAssertEqual(s.cursor, "/a")
+        // 起点も消えていたら、主の行を起点にする
+        s.extend(to: "/d", order: ["/a", "/d"])
+        XCTAssertEqual(s.paths, ["/a", "/d"])
+    }
 }
 
 final class RecentSortTests: XCTestCase {
