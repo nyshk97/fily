@@ -43,14 +43,15 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 | `--open [x,y]` | ホットキーと同じ処理で開く。キー入力を取る。座標はAppKitの画面座標 |
 | `--show [x,y]` | キー入力も入力ソースも取らずに、表示だけする |
 | `--hide` | 閉じる |
-| `--key down\|up\|left\|right\|escape\|space\|hidden` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.と同じ |
+| `--key down\|up\|left\|right\|escape\|space\|hidden\|shift-down\|shift-up\|all` | 実際のキーと同じ処理を通す。`space`はQuick Lookの出し入れ、`hidden`は⌘⇧.、`shift-down`・`shift-up`は⇧↓・⇧↑、`all`は⌘Aと同じ |
 | `--search` | 検索欄を押す・⌘Fと同じ。検索していなければ、今いる場所を範囲にして出し、出していれば範囲を切り替える |
 | `--select <列>,<行>` | クリックと同じ選び方をする。列0が場所の一覧 |
+| `--click <列>,<行> [cmd\|shift]` | 行を押すのと同じ選び方をする。`cmd`は⌘クリック、`shift`は⇧クリック。列を`-1`にすると、検索結果の行 |
 | `--query <文字列>` | 検索欄を出して、語を入れる。結果は別のスレッドで出るので、続けて`--dump`する |
 | `--action open\|copyPath\|reveal\|quickLook` | 選んでいるものに対して行う。実際に開く |
 | `--reload` | 列の中身を読み直す |
 | `--appearance light\|dark\|system` | パネルの見た目を切り替える |
-| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・`scopeTabs`・`homeTotal`・`subtreeTotal`）・インデックスの件数・権限・ペーストボード・最後の操作 |
+| `--dump <json>` | 状態を書き出す。列・選択・検索結果・検索の範囲（`scope`・`localScope`・`scopeTabs`・`homeTotal`・`subtreeTotal`）・インデックスの件数・権限・ペーストボード・最後の操作・複数選択（`targets`・`multiColumn`・`resultMulti`・`columns[].selected`）・検索結果の行の中心（`resultRowCenters`） |
 | `--dump-index <txt>` | インデックスに入っているパスをすべて書き出す |
 | `--snapshot <png>` | パネルを画像で保存する |
 
@@ -104,6 +105,27 @@ swiftc -O scripts/verify/drag.swift -o /tmp/fily-drag
 - Claude CodeのBashからは、sandboxを無効にして実行する
 - 判定は、ログの`drag.ended operation=`で行う。1なら落ちて`panel.closed reason=dropped`、0なら`panel.restored_after_drag`
 - 落とす先は、全画面にしたテキストエディットのリッチテキストの書類が使える。実行する前に`ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}'`で、人が画面を触っていないことを確認する
+- 落ちたファイルの数とパスまで見るときは、落とすだけのウィンドウを出すツールを使う。Finderのウィンドウに落とすと、カラム表示ではどのフォルダに落ちたかが分かりにくい（2026-12-17に、受け取られたのにコピーが見つからなかった）
+
+```sh
+swiftc -O scripts/verify/droptarget.swift -o /tmp/fily-droptarget
+/tmp/fily-droptarget 1150 480 300 200 40 > /tmp/drop.out &    # 左上が(1150,480)の300 × 200に出し、40秒待つ
+```
+
+落ちると、`/tmp/drop.out`に`DROPPED count=3`と、パスが1行に1つ出る。
+
+## 複数選択
+
+検証用のホームに差し替えたdev版で確認する。
+
+- 列: `--show 300,900 --click 1,1 --click 1,3 cmd --click 1,4 shift --dump` → `columns[1].selected`が`[1, 3, 4]`、`multiColumn`が1、`panes`がプレビューなしで、`targets`が3件。⇧クリックは、⌘クリックで足した1を残したまま、起点の3から4までを足す
+- 掴んで渡す: 上のあと、`fily-droptarget`を出してから、3の行を`fily-drag`で掴んで落とす → ログが`drag.started count=3`、`/tmp/drop.out`が`DROPPED count=3`で、パスが列の並び。選んでいない2の行を掴むと`count=1`。`escape`で取り消すと`columns[1].selected`が`[1, 3, 4]`のまま
+- 選んでいる行を押して離す: `fily-click`で4の行を押す → `columns[1].selected`が`[4]`になり、プレビューが出る
+- 検索結果: `--show 300,900 --query md --search --dump <json> --click -1,0 --click -1,2 cmd --dump <json>` → `resultMulti`がtrueで、`targets`が2件。結果は別のスレッドで出るので、`--click`の前に`--dump`を挟んで待つ（挟まないと、結果が出る前の`--click`が何もせず、あとの⇧クリックが0の行から範囲を取る）。行の中心は`resultRowCenters`
+- キー: `--open`で開いてから、`desktop`系のツールの`key`で`shift+Down shift+Down` → `[0, 1, 2]`。`cmd+a` → 列を全部。`Up` → 主の行の1つ上だけになり、プレビューが出る
+- Quick Look: 2件を選んで`space` → ログが`quicklook.items n=2`。`Right`で`quicklook.step index=1`になり、画像が次のものに変わる。`Escape`のあとの`--dump`で`quickLookVisible`がfalse、選択は2件のまま
+
+⌘クリック・⇧クリックは、`fily-click`の最後に`cmd`・`shift`を付けて送る（`fily-click <x> <y> "Fily Dev" shift`）。ツールは修飾キーを押して離す。マウスのイベントに修飾キーを付けるだけにすると、システムの状態にshiftが押したままで残り、次の`fily-drag`が⇧クリックになって掴めない（2026-12-17）。残っていないかは、`CGEventSource.flagsState(.hidSystemState)`に`0x20000`（shift）・`0x100000`（⌘）が入っていないかで見る
 
 ## パネルを動かす
 

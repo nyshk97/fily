@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-// 使い方: click <x> <y> <そこにあるべきアプリ名>
+// 使い方: click <x> <y> <そこにあるべきアプリ名> [cmd|shift]
 // 座標は、左上が原点の画面座標（ポイント）。いちばん手前のウィンドウが指定のアプリでなければ、何もせずに終わる。
 // drag.swiftは押している間に揺れを送るので、SwiftUIのタップ（検索欄を押す）はこちらで確認する
 let a = CommandLine.arguments
@@ -22,11 +22,28 @@ func topOwner(at p: CGPoint) -> String {
 let top = topOwner(at: p)
 guard top == a[3] else { print("ABORT top=\(top) expected=\(a[3])"); exit(3) }
 
+// 最後の引数がcmdかshiftなら、そのキーを押しながら押す（⌘クリック・⇧クリック）。
+// キーは押して離す。マウスのイベントに修飾キーを付けるだけだと、システムの状態に押したままで残り、
+// 次に送ったイベント（と、その画面で人が打つキー）にも付いてしまう（2026-12-17）
+let modifier: (flags: CGEventFlags, key: CGKeyCode)? = a.count > 4 ? (a[4] == "cmd" ? (.maskCommand, 55) : a[4] == "shift" ? (.maskShift, 56) : nil) : nil
+let flags = modifier?.flags ?? []
 let src = CGEventSource(stateID: .hidSystemState)
 func post(_ t: CGEventType) {
-    CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
+    let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!
+    e.flags = flags
+    e.post(tap: .cghidEventTap)
+}
+func key(_ down: Bool) {
+    guard let m = modifier else { return }
+    let e = CGEvent(keyboardEventSource: src, virtualKey: m.key, keyDown: down)!
+    e.flags = down ? m.flags : []
+    e.post(tap: .cghidEventTap)
+    usleep(50_000)
 }
 post(.mouseMoved); usleep(150_000)
+key(true)
 post(.leftMouseDown); usleep(80_000)
-post(.leftMouseUp); usleep(300_000)
+post(.leftMouseUp); usleep(100_000)
+key(false)
+usleep(200_000)
 print("clicked")
