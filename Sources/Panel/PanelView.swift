@@ -59,7 +59,7 @@ struct PanelView: View {
                     Divider()
                 }
                 HStack(spacing: 0) {
-                    // 範囲がホーム全体のときだけ結果の一覧を出す。今いる場所のときは、列を残してその場で絞り込む
+                    // 範囲がホーム全体かフォルダより下のときと、パスを入れたときは、結果の一覧を出す。今いる場所のときは、列を残してその場で絞り込む
                     if model.showsResults {
                         searchResults
                     } else {
@@ -95,7 +95,7 @@ struct PanelView: View {
             if model.searchActive {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    SearchField(text: $model.query, placeholder: "名前で絞り込む（.pngで拡張子、/でフォルダ）")
+                    SearchField(text: $model.query, placeholder: "名前かパスで絞り込む（.pngで拡張子、/でフォルダ）")
                 }
                 .padding(.horizontal, 10)
                 .frame(height: PanelLayout.fieldHeight)
@@ -139,12 +139,17 @@ struct PanelView: View {
 
     /// 検索中だけ、ツールバーの下に出す。Finderの検索と同じく、始めた場所とホームをタブで並べ、語があれば当たった件数を添える。
     /// 始めた場所がフォルダで、下の階層があれば、間に「フォルダより下」のタブを足す。
-    /// 選んでいないタブを押すと、その範囲に切り替わる。⌘Fは1段ずつ広げる。始めた場所がホームなら、ホームのタブだけ
+    /// 選んでいないタブを押すと、その範囲に切り替わる。⌘Fは1段ずつ広げる。始めた場所がホームなら、ホームのタブだけ。
+    /// 入れたパスにあるものを直接出しているときは、範囲に関係がないので、タブの代わりに「パス」とだけ出す
     private var scopeBar: some View {
         HStack(spacing: 4) {
             Text("検索:").foregroundStyle(.secondary).padding(.trailing, 2)
-            ForEach(Array(model.scopeTabs.enumerated()), id: \.offset) { _, s in
-                scopeTab(s)
+            if model.showsPath {
+                scopeLabel(symbol: "arrow.turn.down.right", title: "パス", count: nil, on: true)
+            } else {
+                ForEach(Array(model.shownTabs.enumerated()), id: \.offset) { _, s in
+                    scopeTab(s)
+                }
             }
             Spacer(minLength: 8)
             if model.nextScope != nil {
@@ -158,13 +163,20 @@ struct PanelView: View {
     }
 
     private func scopeTab(_ s: SearchScope) -> some View {
-        let on = model.scope == s
-        return HStack(spacing: 5) {
-            Image(systemName: s.symbol).font(.system(size: 11))
-            // タブは縮めずに出すので、長いフォルダ名はここで中央を省略する
-            Text(s.tabTitle(model.name(of: s), limit: SearchScope.nameLimit(tabs: model.scopeTabs.count))).fontWeight(on ? .semibold : .regular)
-            if let n = model.total(in: s) {
-                Text("\(n)").monospacedDigit().foregroundStyle(.secondary)
+        let on = model.shownScope == s
+        // タブは縮めずに出すので、長いフォルダ名はここで中央を省略する
+        return scopeLabel(symbol: s.symbol, title: s.tabTitle(model.name(of: s), limit: SearchScope.nameLimit(tabs: model.shownTabs.count)),
+                          count: model.total(in: s), on: on)
+            .contentShape(Rectangle())
+            .onTapGesture { if !on { actions.selectScope(s) } }
+    }
+
+    private func scopeLabel(symbol: String, title: String, count: Int?, on: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 11))
+            Text(title).fontWeight(on ? .semibold : .regular)
+            if let count {
+                Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
             }
         }
         .foregroundStyle(on ? HierarchicalShapeStyle.primary : .secondary)
@@ -172,8 +184,6 @@ struct PanelView: View {
         .frame(height: 22)
         .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.primary.opacity(0.12) : .clear))
         .fixedSize()
-        .contentShape(Rectangle())
-        .onTapGesture { if !on { actions.selectScope(s) } }
     }
 
     private func keycap(_ key: String) -> some View {
@@ -326,9 +336,10 @@ struct PanelView: View {
         model.index.isBuilding ? "インデックスを作っています" : "当てはまるファイルがありません"
     }
 
-    /// 色を付ける語。`/`（フォルダだけ）は、パスの区切りに色が付くので外す
+    /// 色を付ける語。`/`（フォルダだけ）は、パスの区切りに色が付くので外す。パスを直接出しているときは、探していないので付けない
     private var highlightTokens: [String] {
-        FileIndex.tokens(model.query).filter { !FileIndex.isFolderToken($0) }.map { String(decoding: $0, as: UTF8.self) }
+        if model.showsPath { return [] }
+        return FileIndex.tokens(PathQuery.indexQuery(model.query, home: Env.home)).filter { !FileIndex.isFolderToken($0) }.map { String(decoding: $0, as: UTF8.self) }
     }
 
     private func rowState(column: Int, row: Int) -> EntryRow.State {
@@ -440,17 +451,21 @@ struct ResultRow: View {
     let selected: Bool
 
     var body: some View {
+        let folder = HomePath.abbreviated((entry.path as NSString).deletingLastPathComponent, home: Env.home)
+        let marks = PathHighlight.split(tokens, folder: folder)
         HStack(spacing: 9) {
             KindIcon(entry: entry, onAccent: selected)
             VStack(alignment: .leading, spacing: 1) {
-                Text(Self.highlighted(entry.name, tokens: tokens)).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
-                Text(Self.highlighted(HomePath.abbreviated((entry.path as NSString).deletingLastPathComponent, home: Env.home), tokens: tokens))
+                Text(Self.highlighted(entry.name, tokens: marks.name)).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+                Text(Self.highlighted(folder, tokens: marks.folder))
                     .font(.system(size: 11)).lineLimit(1).truncationMode(.head)
                     .foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
             }
             Spacer(minLength: 0)
         }
         .foregroundStyle(selected ? Color.white : Color.primary)
+        // 隠しファイルと、隠しフォルダの中のものは、列と同じく薄く出す
+        .opacity(entry.isHidden && !selected ? 0.5 : 1)
         .padding(.horizontal, 8)
         .frame(height: Self.height)
         .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor : Color.clear))

@@ -248,7 +248,7 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
         resultsFocused = false
         focusInput()
         refreshQuickLook()
-        Log.write("search.scope \(model.scope.label)")
+        Log.write("search.scope \(model.shownScope.label)")
     }
 
     private func endSearch() {
@@ -843,11 +843,12 @@ final class PanelController: NSObject, NSDraggingSource, QLPreviewPanelDataSourc
             "pathBar": model.current.map { $0.isPlace ? [$0.name] : HomePath.components($0.path, home: Env.home) } ?? [],
             "fieldIsFirstResponder": SearchField.Field.current?.currentEditor() != nil,
             "searchActive": model.searchActive,
-            "scope": model.name(of: model.scope),
+            "scope": model.name(of: model.shownScope),
+            "showsPath": model.showsPath,
             "localScope": model.name(of: model.localScope),
             "subtreeTotal": model.subtreeTotal ?? -1,
-            "scopeTabs": model.scopeTabs.map { s in
-                ["name": model.name(of: s), "selected": s == model.scope, "total": model.total(in: s) ?? -1] as [String: Any]
+            "scopeTabs": model.shownTabs.map { s in
+                ["name": model.name(of: s), "selected": s == model.shownScope, "total": model.total(in: s) ?? -1] as [String: Any]
             },
             "showHidden": model.showHidden,
             "resultsFocused": resultsFocused,

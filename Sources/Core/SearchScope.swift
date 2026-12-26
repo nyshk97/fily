@@ -60,6 +60,16 @@ enum SearchScope: Equatable {
         return tabs[(i + 1) % tabs.count]
     }
 
+    /// `/`を含む語（`docs/a.md`）があるときに出すタブ。列の絞り込みは名前だけに当てるので、当たることがない。直下の範囲は外す
+    static func shownTabs(_ tabs: [SearchScope], hasPathToken: Bool) -> [SearchScope] {
+        hasPathToken ? tabs.filter { !$0.filtersInPlace } : tabs
+    }
+
+    /// 実際に探す範囲。`/`を含む語があるときは、直下の範囲の代わりにホーム全体を探す。語から`/`が消えれば、選んでいた範囲に戻る
+    static func shown(_ scope: SearchScope, hasPathToken: Bool) -> SearchScope {
+        hasPathToken && scope.filtersInPlace ? .home : scope
+    }
+
     /// 範囲の帯のタブに出すアイコン（SF Symbols）
     var symbol: String {
         switch self {

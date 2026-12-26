@@ -28,7 +28,7 @@ final class FileIndex {
     private var rawStart: [Int32] = []
     private var rawLength: [Int32] = []
     private var modified: [Float64] = []
-    private var flags: [UInt8] = []      // bit0: フォルダ、bit1: 削除した
+    private var flags: [UInt8] = []      // bit0: フォルダ、bit1: 削除した、bit2: 隠しファイルか、隠しフォルダの中
     private var deleted = 0
 
     var count: Int {
@@ -43,14 +43,24 @@ final class FileIndex {
         Array(s.precomposedStringWithCanonicalMapping.lowercased().utf8)
     }
 
-    /// スペースで区切った語。空の語は捨てる
+    /// スペースで区切った語。空の語は捨てる。
+    /// `/`を含む語（貼ったパスの一部）は、頭の`./`と末尾の行番号（`:12`）を外す
     static func tokens(_ query: String) -> [[UInt8]] {
-        query.split(whereSeparator: { $0 == " " || $0 == "\u{3000}" }).map { normalize(String($0)) }.filter { !$0.isEmpty }
+        query.split(whereSeparator: { $0 == " " || $0 == "\u{3000}" }).map { part in
+            guard part.count > 2, part.contains("/") else { return normalize(String(part)) }
+            return normalize(PathQuery.droppingLineNumber(String(part.hasPrefix("./") ? part.dropFirst(2) : part)))
+        }.filter { !$0.isEmpty }
     }
 
-    /// ドットで始まる2文字以上の語（`.png`）は拡張子として扱い、名前の末尾にだけ当てる。フォルダには当てない
+    /// ドットで始まる2文字以上の語（`.png`）は拡張子として扱い、名前の末尾にだけ当てる。フォルダには当てない。
+    /// `/`を含む語（`.claude/skills`）は、パスの一部なので拡張子にしない
     static func isExtension(_ token: [UInt8]) -> Bool {
-        token.count > 1 && token[0] == UInt8(ascii: ".")
+        token.count > 1 && token[0] == UInt8(ascii: ".") && !isPathToken(token)
+    }
+
+    /// `/`を含む語（`docs/a.md`）は、パスの一部。名前には`/`が入らないので、名前だけを見る絞り込みでは当たらない
+    static func isPathToken(_ token: [UInt8]) -> Bool {
+        token.count > 1 && token.contains(UInt8(ascii: "/"))
     }
 
     /// `/`だけの語は、フォルダだけを残す印。パスの区切りには当てない
@@ -79,7 +89,7 @@ final class FileIndex {
         rawLength.append(Int32(rawBytes.count))
         raw.append(contentsOf: rawBytes)
         modified.append(item.modified)
-        flags.append(item.isDirectory ? 1 : 0)
+        flags.append((item.isDirectory ? 1 : 0) | (IndexRules.isHidden(item.path) ? 4 : 0))
     }
 
     /// 同じパスがあれば変更日時だけ書き換え、なければ足す
@@ -162,6 +172,7 @@ final class FileIndex {
     // MARK: - 探す
 
     /// すべての語を含むものを返す。すべての語が名前に含まれるものが先で、その中では変更日時の新しい順。
+    /// 隠しファイルと、隠しフォルダの中のものは、名前に含まれていても、ほかのすべての後ろに並べる。
     /// `/`だけの語があれば、フォルダだけを返す。
     /// `folder`（ホームから見たパス）を渡すと、そのフォルダの下にあるものだけを返し、語はフォルダより下の部分にだけ当てる。
     /// `isCancelled`がtrueを返したら、途中でやめてnilを返す
@@ -253,7 +264,7 @@ final class FileIndex {
                         }
                     }
                     total += 1
-                    top.insert(index: Int32(i), rank: inName ? 0 : 1, modified: modified[i])
+                    top.insert(index: Int32(i), rank: (inName ? 0 : 1) + (flags[i] & 4 != 0 ? 2 : 0), modified: modified[i])
                 }
             }
         }
@@ -280,7 +291,7 @@ final class FileIndex {
         return false
     }
 
-    /// `/`だけで探したとき。フォルダをすべて、変更日時の新しい順に返す
+    /// `/`だけで探したとき。フォルダをすべて、変更日時の新しい順に返す（隠しフォルダは後ろ）
     private func folders(under folder: String?, limit: Int) -> Result {
         let scope: [UInt8] = folder.map { $0.isEmpty ? [] : Self.normalize($0) + [UInt8(ascii: "/")] } ?? []
         lock.lock(); defer { lock.unlock() }
@@ -301,7 +312,7 @@ final class FileIndex {
                     guard inside else { continue }
                 }
                 total += 1
-                top.insert(index: Int32(i), rank: 0, modified: modified[i])
+                top.insert(index: Int32(i), rank: flags[i] & 4 != 0 ? 1 : 0, modified: modified[i])
             }
         }
         return Result(items: top.sorted().map { itemLocked(Int($0)) }, total: total)
@@ -376,7 +387,17 @@ enum IndexRules {
     /// この名前のフォルダは、どこにあっても中に入らない
     static let excludedFolderNames: Set<String> = [
         "node_modules", ".git", "build", "dist", "DerivedData", "Pods", ".build", ".next", "__pycache__", ".venv", "venv", "target",
+        ".Trash", ".cache", ".wrangler",
     ]
+
+    /// 隠しファイルのうち、macOSが勝手に作るもの
+    static let excludedFileNames: Set<String> = [".DS_Store", ".localized"]
+
+    /// `.claude/worktrees`の中は、リポジトリの複製なので入らない
+    private static func isWorktrees(_ parent: Substring, _ name: Substring) -> Bool { parent == ".claude" && name == "worktrees" }
+
+    /// 隠しファイルか、隠しフォルダの中のものか
+    static func isHidden(_ path: String) -> Bool { path.hasPrefix(".") || path.contains("/.") }
 
     /// ホームの直下で、この名前のものは中に入らない
     static let excludedAtTop: Set<String> = ["Library", "OrbStack", ".Trash"]
@@ -387,21 +408,31 @@ enum IndexRules {
     /// iCloud Driveの実体（ホームから見たパス）
     static let iCloudDrive = "Library/Mobile Documents/com~apple~CloudDocs"
 
-    /// このパスのものを入れるか。途中のフォルダが除外の対象なら入れない
+    /// このパスのものを入れるか。途中のフォルダが除外の対象なら入れない。
+    /// 隠しファイルと隠しフォルダの中は入れるが、ホームの直下（`~/.npm`・`~/.local`など。ほとんどがキャッシュとログ）と、
+    /// `~/Library`の中で対象にする場所では入れない
     static func isIncluded(_ path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: true)
         guard let top = parts.first else { return false }
         var rest = parts[...]
+        var allowsHidden = true
         if let root = includedUnderLibrary.first(where: { path == $0 || path.hasPrefix($0 + "/") }) {
             // `~/Library`の中で対象にする場所は、その下にだけルールを当てる
             rest = parts.dropFirst(root.split(separator: "/").count)
-        } else if excludedAtTop.contains(String(top)) {
+            allowsHidden = false
+        } else if excludedAtTop.contains(String(top)) || top.hasPrefix(".") {
             return false
         }
-        // 最後の1つは、ファイルなら名前の除外を当てない（`build`という名前のファイルは入れる）が、隠しファイルは外す
+        // 最後の1つは、名前の除外を当てない（`build`という名前のファイルは入れる）。隠しファイル（`.git`など）には当てる
+        var parent: Substring = ""
         for (i, part) in rest.enumerated() {
-            if part.hasPrefix(".") { return false }
-            if i < rest.count - 1, excludedFolderNames.contains(String(part)) { return false }
+            let isLast = i == rest.count - 1
+            if part.hasPrefix(".") {
+                guard allowsHidden, !excludedFolderNames.contains(String(part)), !excludedFileNames.contains(String(part)) else { return false }
+            } else if !isLast, excludedFolderNames.contains(String(part)) || isWorktrees(parent, part) {
+                return false
+            }
+            parent = part
         }
         return true
     }
@@ -409,6 +440,8 @@ enum IndexRules {
     /// 歩いている途中で、このフォルダの中に入るか。`path`はそのフォルダのパス
     static func shouldDescend(_ path: String) -> Bool {
         guard isIncluded(path) else { return false }
+        let last = path.split(separator: "/").suffix(2)
+        if last.count == 2, isWorktrees(last.first!, last.last!) { return false }
         return !excludedFolderNames.contains((path as NSString).lastPathComponent)
     }
 }

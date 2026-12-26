@@ -9,7 +9,7 @@ final class PanelModel: ObservableObject {
     @Published private(set) var browser = ColumnBrowser(listPlace: Places.recentPath)
     /// 検索欄を出しているか。虫眼鏡か⌘Fで出し、Escで戻す
     @Published private(set) var searchActive = false
-    /// 今の検索の範囲。検索欄を出したときは、今いる場所
+    /// 選んでいる検索の範囲。検索欄を出したときは、今いる場所。実際に探す範囲は`shownScope`
     @Published private(set) var scope: SearchScope = .home
     /// 検索欄を出したときにいた場所。ホーム全体まで広げたあと、⌘Fでここに戻す
     @Published private(set) var localScope: SearchScope = .home
@@ -29,6 +29,8 @@ final class PanelModel: ObservableObject {
     @Published private(set) var resultSelection = 0
     /// 検索結果で2件以上を選んでいるとき（⌘クリック・⇧クリック・⇧↑↓）。主の行は`resultSelection`
     @Published private(set) var resultMulti: MultiSelection?
+    /// 検索欄に入れたパスが指すものを、そのまま出しているか（結果はその1件だけ）
+    @Published private(set) var showsPath = false
     /// 経過時間の表示の基準。開いたときに決める
     @Published private(set) var now = Date()
     /// フルディスクアクセスがないときに、パネルの下に出す知らせ。開いたときに確認する
@@ -49,7 +51,16 @@ final class PanelModel: ObservableObject {
 
     /// 列の代わりに、インデックスで探した結果を出すか（範囲がホーム全体かフォルダより下）。
     /// 範囲が今いる場所のときは、列をその場で絞り込むので出さない
-    var showsResults: Bool { isSearching && !scope.filtersInPlace }
+    var showsResults: Bool { isSearching && !shownScope.filtersInPlace }
+
+    /// 語に、パスの一部（`docs/a.md`）があるか
+    private var hasPathToken: Bool { FileIndex.tokens(query).contains(where: FileIndex.isPathToken) }
+
+    /// 実際に探す範囲。`/`を含む語があるときは、今いる場所の代わりにホーム全体になる
+    var shownScope: SearchScope { SearchScope.shown(scope, hasPathToken: hasPathToken) }
+
+    /// 範囲の帯に出すタブ
+    var shownTabs: [SearchScope] { SearchScope.shownTabs(scopeTabs, hasPathToken: hasPathToken) }
 
     /// 範囲の名前。ホームは、場所の一覧と同じ名前（`Env.homeName`）で出す
     func name(of s: SearchScope) -> String { s == .home ? Env.homeName : s.label }
@@ -70,7 +81,7 @@ final class PanelModel: ObservableObject {
     }
 
     /// ⌘Fで切り替える先。タブの並びの次（直下 → フォルダより下 → ホーム → 直下）。始めた場所がホームなら、ない
-    var nextScope: SearchScope? { SearchScope.next(after: scope, in: scopeTabs) }
+    var nextScope: SearchScope? { showsPath ? nil : SearchScope.next(after: shownScope, in: shownTabs) }
 
     /// 始めたフォルダの下に、孫より下のものがインデックスにあるか。あれば「フォルダより下」のタブを出す。
     /// インデックスに入れないフォルダ（除外したもの・深い場所のリンクの先・ホームの外）は、何もないのでfalseになる
@@ -139,7 +150,7 @@ final class PanelModel: ObservableObject {
 
     /// 範囲の帯のタブを押した。そのタブの範囲にする
     func setScope(_ s: SearchScope) {
-        guard searchActive, s != scope, scopeTabs.contains(s) else { return }
+        guard searchActive, s != shownScope, shownTabs.contains(s) else { return }
         scope = s
         runSearch()
     }
@@ -155,6 +166,7 @@ final class PanelModel: ObservableObject {
         searchColumn = nil
         results = []
         resultMulti = nil
+        showsPath = false
         homeTotal = nil
         subtreeTotal = nil
     }
@@ -231,6 +243,7 @@ final class PanelModel: ObservableObject {
             browser.clearFilter(loader: load)
             results = []
             resultMulti = nil
+            showsPath = false
             homeTotal = nil
             subtreeTotal = nil
             resultSelection = 0
@@ -239,8 +252,10 @@ final class PanelModel: ObservableObject {
         // 今いる場所は、列の中身を名前で絞るだけ（並びは列のまま、下の階層は探さない）
         if let c = searchColumn { browser.applyFilter(q, column: c, loader: load) }
         // ホーム全体とフォルダより下は、範囲がほかのときも、タブの件数のために探す
-        let current = scope
+        let current = shownScope
         let home = Env.home
+        let paths = PathQuery.candidates(q, home: home)
+        let words = PathQuery.indexQuery(q, home: home)
         // 「フォルダより下」のタブがあれば、そのフォルダ（ホームから見たパス）
         let subtreeFolder: String? = scopeTabs.lazy.compactMap { s -> String? in
             if case .subtree(let path, _, _) = s { return String(path.dropFirst(home.count + 1)) }
@@ -250,21 +265,38 @@ final class PanelModel: ObservableObject {
             guard let self else { return }
             let t0 = Date()
             let cancelled = { self.currentGeneration() != g }
-            guard let all = self.index.index.search(q, limit: 200, isCancelled: cancelled) else { return }
+            // パスを入れたときは、範囲に関係なく、そこにあるものをそのまま出す。インデックスに入れていない場所でもよい。
+            // つながらないボリュームのパスだと待たされることがあるので、画面のスレッドでは確認しない
+            if let hit = paths.lazy.compactMap({ DirectoryLister.entry(for: URL(fileURLWithPath: $0), path: $0) }).first {
+                DispatchQueue.main.async {
+                    guard self.currentGeneration() == g else { return }
+                    self.results = [hit]
+                    self.resultMulti = nil
+                    self.resultSelection = 0
+                    self.homeTotal = nil
+                    self.subtreeTotal = nil
+                    self.showsPath = true
+                    Log.write("search.path kind=\(hit.kind == .folder ? "folder" : "file")")
+                }
+                return
+            }
+            guard let all = self.index.index.search(words, limit: 200, isCancelled: cancelled) else { return }
             var below: FileIndex.Result?
             if let folder = subtreeFolder {
-                guard let r = self.index.index.search(q, under: folder, limit: 200, isCancelled: cancelled) else { return }
+                guard let r = self.index.index.search(words, under: folder, limit: 200, isCancelled: cancelled) else { return }
                 below = r
             }
             var shown = all
             if case .subtree = current, let below { shown = below }
             let entries = shown.items.map { item in
                 FileEntry(path: home + "/" + item.path, name: (item.path as NSString).lastPathComponent,
-                          kind: item.isDirectory ? .folder : .file, added: nil, modified: Date(timeIntervalSince1970: item.modified))
+                          kind: item.isDirectory ? .folder : .file, added: nil, modified: Date(timeIntervalSince1970: item.modified),
+                          isHidden: IndexRules.isHidden(item.path))
             }
             let ms = Date().timeIntervalSince(t0) * 1000
             DispatchQueue.main.async {
                 guard self.currentGeneration() == g else { return }
+                self.showsPath = false
                 self.results = entries
                 self.homeTotal = all.total
                 self.subtreeTotal = below?.total

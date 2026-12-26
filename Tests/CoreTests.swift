@@ -627,6 +627,29 @@ final class FileIndexTests: XCTestCase {
         XCTAssertNil(index.search("f", isCancelled: { true }))
     }
 
+    /// `/`を含む語は、パスの一部として当てる。ドットで始まっていても、拡張子にはしない
+    func testPathToken() {
+        let index = FileIndex()
+        index.add([item("Dropbox/dotfiles/.claude/skills/weekly_notes/SKILL.md"), item("Dropbox/dotfiles/.claude/skills/commit/SKILL.md"), item("proj/src/a.swift")])
+        let skill = ["Dropbox/dotfiles/.claude/skills/weekly_notes/SKILL.md"]
+        XCTAssertEqual(names(index, "skills/weekly_notes/SKILL.md "), skill)
+        XCTAssertEqual(names(index, ".claude/skills/weekly_notes/SKILL.md"), skill)
+        XCTAssertEqual(names(index, "./src/a.swift"), ["proj/src/a.swift"])
+        XCTAssertEqual(names(index, "src/a.swift:12"), ["proj/src/a.swift"])
+        XCTAssertEqual(names(index, "src/a.swift:12:5"), ["proj/src/a.swift"])
+    }
+
+    /// 隠しファイルは、名前に当たっていて新しくても、ほかのすべての後ろに並ぶ
+    func testHiddenComesLast() {
+        let index = FileIndex()
+        index.add([
+            item("x/.claude/plan.md", modified: 900), item("plan/notes/a.txt", modified: 10), item("docs/plan.md", modified: 20),
+            item("x/.claude", dir: true, modified: 900), item("docs", dir: true, modified: 5), item(".hidden/plan/b.txt", modified: 990),
+        ])
+        XCTAssertEqual(names(index, "plan"), ["docs/plan.md", "plan/notes/a.txt", "x/.claude/plan.md", ".hidden/plan/b.txt"])
+        XCTAssertEqual(names(index, "/"), ["docs", "x/.claude"])
+    }
+
     /// 50万件で、いちばん多く当たる1文字の語を、並べ替えと200件の取り出しまで含めて測る
     func testSearchSpeedOnHalfMillionPaths() {
         let index = FileIndex()
@@ -742,13 +765,31 @@ final class IndexRulesTests: XCTestCase {
         XCTAssertFalse(IndexRules.isIncluded("Library/CloudStorage/Dropbox/Brewfile.txt")) // Dropboxは、ホームの直下のリンクの側から入れる
         XCTAssertFalse(IndexRules.isIncluded("OrbStack/machine/inside.txt"))
         XCTAssertFalse(IndexRules.isIncluded(".config/tool/config.toml"))
-        XCTAssertFalse(IndexRules.isIncluded("Dropbox/dotfiles/.claude/CLAUDE.md"))
-        XCTAssertFalse(IndexRules.isIncluded("Downloads/.hidden-download"))
+        XCTAssertFalse(IndexRules.isIncluded(".zshrc"))
+        XCTAssertFalse(IndexRules.isIncluded("proj/.git")) // 隠しフォルダは、フォルダそのものも入れない
+        XCTAssertFalse(IndexRules.isIncluded("proj/.DS_Store"))
+        XCTAssertFalse(IndexRules.isIncluded("proj/.claude/node_modules/a.js"))
+        XCTAssertFalse(IndexRules.isIncluded("proj/.claude/worktrees/copy/README.md")) // リポジトリの複製
         XCTAssertFalse(IndexRules.isIncluded("Library/Caches/capit/.tmp/x.png"))
         XCTAssertFalse(IndexRules.isIncluded("Library/Caches/capit-dev/x.png"))
         XCTAssertFalse(IndexRules.isIncluded("Library/Mobile Documents/iCloud~md~obsidian/Documents/note.md")) // iCloud Driveの外のアプリの場所
         XCTAssertFalse(IndexRules.isIncluded("Library/Mobile Documents/com~apple~CloudDocs/.Trash/x.txt"))
         XCTAssertFalse(IndexRules.isIncluded("Library/Mobile Documents/com~apple~CloudDocs/proj/node_modules/pkg/index.js"))
+    }
+
+    /// 隠しファイルと隠しフォルダの中は、ホームの直下でなければ入れる
+    func testHidden() {
+        XCTAssertTrue(IndexRules.isIncluded("Dropbox/dotfiles/.claude/skills/weekly_notes/SKILL.md"))
+        XCTAssertTrue(IndexRules.isIncluded("Dropbox/dotfiles/.zshrc"))
+        XCTAssertTrue(IndexRules.isIncluded("Downloads/.hidden-download"))
+        XCTAssertTrue(IndexRules.isIncluded("proj/worktrees/a.md")) // `.claude`の下でなければ入れる
+        XCTAssertTrue(IndexRules.shouldDescend("Dropbox/dotfiles/.claude"))
+        XCTAssertFalse(IndexRules.shouldDescend(".claude"))
+        XCTAssertFalse(IndexRules.shouldDescend("proj/.git"))
+        XCTAssertFalse(IndexRules.shouldDescend("proj/.claude/worktrees"))
+        XCTAssertTrue(IndexRules.isHidden("Dropbox/dotfiles/.claude/CLAUDE.md"))
+        XCTAssertTrue(IndexRules.isHidden(".zshrc"))
+        XCTAssertFalse(IndexRules.isHidden("proj/a.b/c.md"))
     }
 
     func testShouldDescend() {
@@ -818,6 +859,25 @@ final class SearchScopeTests: XCTestCase {
         XCTAssertEqual(SearchScope.nameLimit(tabs: 2), 24)
     }
 
+    /// `/`を含む語があるときは、直下の範囲の代わりにホーム全体を探す
+    func testShownScopeWithPathToken() {
+        let folder = SearchScope.folder(path: "/Users/me/proj", name: "proj", symbol: nil)
+        let subtree = SearchScope.subtree(path: "/Users/me/proj", name: "proj", symbol: nil)
+        let tabs = [folder, subtree, .home]
+        XCTAssertEqual(SearchScope.shown(.recent, hasPathToken: true), .home)
+        XCTAssertEqual(SearchScope.shown(folder, hasPathToken: true), .home)
+        XCTAssertEqual(SearchScope.shown(subtree, hasPathToken: true), subtree) // 下の階層まで探す範囲は、そのまま
+        XCTAssertEqual(SearchScope.shown(folder, hasPathToken: false), folder)
+        XCTAssertEqual(SearchScope.shownTabs(tabs, hasPathToken: true), [subtree, .home])
+        XCTAssertEqual(SearchScope.shownTabs(tabs, hasPathToken: false), tabs)
+        func isPath(_ q: String) -> Bool { FileIndex.tokens(q).contains(where: FileIndex.isPathToken) }
+        XCTAssertTrue(isPath("docs/a.md"))
+        XCTAssertTrue(isPath("~/Downloads"))
+        XCTAssertFalse(isPath("/")) // フォルダだけに絞る語
+        XCTAssertFalse(isPath("/ png"))
+        XCTAssertFalse(isPath(".png"))
+    }
+
     func testNameFilter() {
         let list = [
             file("/Users/me/Downloads/a.png"), dir("/Users/me/Downloads/png-folder"), file("/Users/me/Downloads/B.PNG"),
@@ -833,6 +893,50 @@ final class SearchScopeTests: XCTestCase {
         XCTAssertEqual(names("/ png"), ["png-folder"])
         XCTAssertEqual(names("note .txt"), ["notes.txt"])
         XCTAssertEqual(names("ガイド"), ["ガイド.txt".decomposedStringWithCanonicalMapping]) // NFDの名前にもNFCの語で当たる
+    }
+}
+
+final class PathQueryTests: XCTestCase {
+    private let home = "/Users/me"
+    private func first(_ q: String) -> String? { PathQuery.candidates(q, home: home).first }
+
+    func testAbsoluteForms() {
+        XCTAssertEqual(first("/Users/me/.claude/skills/a/SKILL.md "), "/Users/me/.claude/skills/a/SKILL.md")
+        XCTAssertEqual(first("~/a b/c.txt"), "/Users/me/a b/c.txt") // 空白の入ったパスも1つとして読む
+        XCTAssertEqual(first("\"/tmp/a b.txt\""), "/tmp/a b.txt")
+        XCTAssertEqual(first("`~/x.md`"), "/Users/me/x.md")
+        XCTAssertEqual(first("file:///Users/me/a%20b/%E8%A1%A8.png"), "/Users/me/a b/表.png")
+        XCTAssertEqual(first("/Users/me//docs/./x/../y/"), "/Users/me/docs/y")
+        XCTAssertEqual(first("~/"), "/Users/me")
+    }
+
+    /// 入れたとおりのものを先に、行番号とエスケープを外したものを後にする
+    func testFallbackOrder() {
+        XCTAssertEqual(PathQuery.candidates("/p/a.swift:12:5", home: home), ["/p/a.swift:12:5", "/p/a.swift"])
+        XCTAssertEqual(PathQuery.candidates("/p/My\\ File.txt:3", home: home), ["/p/My\\ File.txt:3", "/p/My\\ File.txt", "/p/My File.txt:3", "/p/My File.txt"])
+    }
+
+    func testNotPath() {
+        for q in ["", " ", "/", "//", "/ png", "~", "docs/a.md", ".png", "png"] { XCTAssertEqual(PathQuery.candidates(q, home: home), [], q) }
+    }
+
+    /// パスにあるものがないときは、ホームから見たパスにしてインデックスで探す
+    func testIndexQuery() {
+        XCTAssertEqual(PathQuery.indexQuery("/Users/me/station/do", home: home), "station/do")
+        XCTAssertEqual(PathQuery.indexQuery("~/station/do", home: home), "station/do")
+        XCTAssertEqual(PathQuery.indexQuery("~/a.md:12", home: home), "a.md")
+        XCTAssertEqual(PathQuery.indexQuery("/Users/me2/x", home: home), "/Users/me2/x") // 名前が似た別のホーム
+        XCTAssertEqual(PathQuery.indexQuery("/ png", home: home), "/ png")
+        XCTAssertEqual(PathQuery.indexQuery("docs/a.md x", home: home), "docs/a.md x")
+    }
+
+    func testHighlightSplit() {
+        let a = PathHighlight.split(["docs/a.md", "x"], folder: "~/proj/docs")
+        XCTAssertEqual(a.name, ["a.md", "x"])
+        XCTAssertEqual(a.folder, ["docs", "x"])
+        let b = PathHighlight.split(["proj/docs"], folder: "~/Proj/docs") // 場所だけに当たっている
+        XCTAssertEqual(b.name, [])
+        XCTAssertEqual(b.folder, ["proj/docs"])
     }
 }
 

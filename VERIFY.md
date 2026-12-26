@@ -64,6 +64,10 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 - 左のダウンロードを選んで（`--select 0,1`）`--dump` → `columns`の列1を控える。`touch`でいちばん下のファイルの変更日時を今にし、新しいファイルを1つ作ってから開き直す → 新しいファイルが先頭、`touch`したファイルがその次に来る
 - 左のhome（`--select 0,4`）の列も同じで、中身を書き換えたフォルダ（上の`Downloads`）が先頭に来る
 
+## dev版を起動し直す
+
+終了した直後の`open`は、エラーを出さずに何もしないことがある。その状態で検証フックを渡すと、渡したコマンドがアプリ本体として起動し、戻ってこなくなる（2026-12-26）。`pgrep -x "Fily Dev"`で起動したことを確認してから渡す。
+
 ## 検索の範囲
 
 検証用のホームに差し替えたdev版で、検証フックを渡し、`--dump`の`scope`・`showsResults`（結果の一覧を出しているか）・`filterColumn`（その場で絞り込んでいる列。なければ-1）・`homeTotal`・`scopeTabs`（範囲の帯のタブごとの名前・選択・件数）と`columns`を見る。ホームの名前は、差し替えたホームのフォルダ名（検証用のホームなら`home`）になる。列と行の番号は、そのときの`--dump`の`columns`で調べる。
@@ -86,6 +90,9 @@ B="/Applications/Fily Dev.app/Contents/MacOS/Fily Dev"
 - フォルダより下のタブが出ない場面: 左のダウンロード（サブフォルダがない）、`notes`の中の`deep-link`（深い場所のリンク）、`proj`の中の`node_modules`を選んで`--search` → `scopeTabs`が2つのまま。「最近」も2つ、ホームは1つ
 - フォルダだけ: 左のhome（`--select 0,4`）→ `proj`を選んで（`--select 1,<projの行>`）`--search --query /` → 列2が`build`・`dist`・`node_modules`・`src`の4つだけ（並びは列のまま。`Sample.app`と`README.md`は消える）。`--key down`で次の行へ動く
 - 場所を押してやめる: 上に続けて`--select 0,0` → `searchActive`がfalseになり、列1が「最近」の中身になる
+- パスを入れる: `--show --query "~/.claude/skills/weekly_notes/SKILL.md "` → `showsPath`がtrueで、`results`がその1件。`/etc/hosts`（ホームの外）と`~/proj/node_modules/pkg/index.js`（インデックスにないもの）も同じ。`~/station/docs/oper`（途中まで）は`showsPath`がfalseで、`operations.md`が出る
+- パスの一部を入れる: 「最近」のまま`--query skills/weekly_notes/SKILL.md` → ⌘Fを押さなくても`scope`が`home`で、`~/Dropbox/dotfiles/.claude/skills/weekly_notes/SKILL.md`の1件。`.claude/skills/weekly_notes/SKILL.md:12`も同じ。`notes`を範囲にして`ideas/pri` → `scopeTabs`が`notes/**`と`home`の2つ
+- 隠しフォルダ: `--dump-index`に、`Dropbox/dotfiles/.claude`の中があり、`.claude`・`.config`（ホームの直下）、`proj/.git`、`proj/.DS_Store`、`proj/.claude/worktrees`の中がない。`~/Dropbox/dotfiles/.claude`にファイルを作って2秒後に探すと出て、消すと出なくなる
 - 隠しファイルを切り替えても絞り込みが残る: 絞り込んだまま`--key hidden` → 読み直した中身を同じ語で絞る。確認のあとは`--key hidden`で戻す（次に開いたときも残るため）
 
 見た目は`--snapshot`で撮る。タブが3つのときの幅は、検証用のホームの`notes`の中に、長い名前のフォルダとその中のサブフォルダを一時的に作って撮る（確認のあとに消す）。⌘Fは、`desktop`系のツールの`key`で実際のキーも送る。範囲の帯のタブのクリックは、`desktop`系のツールでは押せず（Filyが前面のアプリにならないため）、プロセスに直接送ったクリックも届かないので、人が確認する。

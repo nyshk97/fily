@@ -72,7 +72,7 @@ final class HomeIndex {
         return out
     }
 
-    private static let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .contentModificationDateKey]
+    private static let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isHiddenKey, .contentModificationDateKey]
 
     /// `real`の下を歩いて足す。ホームから見たパスは`prefix` + 相対パス
     private func walk(real: String, prefix: String, includeSelf: Bool) {
@@ -84,7 +84,7 @@ final class HomeIndex {
         }
         let base = URL(fileURLWithPath: real, isDirectory: true)
         guard let en = FileManager.default.enumerator(at: base, includingPropertiesForKeys: Self.keys,
-                                                      options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }) else { return }
+                                                      options: [.skipsPackageDescendants], errorHandler: { _, _ in true }) else { return }
         let drop = real.count + 1
         // 1件ごとにURLと属性の一時オブジェクトができる。まとめて解放しないと、歩き終わるまでメモリに残る
         var done = false
@@ -101,6 +101,11 @@ final class HomeIndex {
                     let rel = prefix.isEmpty ? relative : prefix + "/" + relative
                     guard let v = try? url.resourceValues(forKeys: Set(Self.keys)) else { continue }
                     let isLink = v.isSymbolicLink == true
+                    // 名前がドットで始まらないのに隠してあるもの（`~/Library`や、フォルダのアイコンのファイル）は入れない
+                    if v.isHidden == true, !url.lastPathComponent.hasPrefix(".") {
+                        if v.isDirectory == true, !isLink { en.skipDescendants() }
+                        continue
+                    }
                     // ホームの直下のリンクは、歩く場所として別に入れている
                     if isLink, prefix.isEmpty, !relative.contains("/") { continue }
                     var isDir = (v.isDirectory ?? false) && !(v.isPackage ?? false)
